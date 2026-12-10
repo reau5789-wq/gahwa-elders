@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#24543f">
+<meta name="description" content="서울동북노회 가화시찰 장로회 회원 전용 앱 — 공지, 게시판, 일정, 회원 명부, 자료실">
+<title>가화시찰장로회</title>
+<meta name="claude:search" content="교회 장로회 회원 전용 모바일 앱의 체험판입니다. 공지, 나눔·기도제목·경조사 게시판(사진·댓글), 모임 일정과 참석 표시, 교회별 회원 명부, 자료실, 관리자 승인·관리자 지정 화면이 있습니다. 짙은 초록과 금색의 큰 글씨 휴대폰 화면입니다.">
+
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&display=swap">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div id="app"></div>
+<script src="js/config.js"></script>
+<script src="js/churches.js"></script>
+<!-- 실제 운영(mode:'live')일 때만 Firebase를 불러옵니다 -->
+<script>
+  if (APP_CONFIG.mode === 'live' && APP_CONFIG.firebase.apiKey) {
+    ['firebase-app-compat','firebase-auth-compat','firebase-firestore-compat'].forEach(n =>
+      document.write('<script src="https://www.gstatic.com/firebasejs/10.12.2/' + n + '.js"><\/script>'));
+  }
+</script>
+<script src="js/store.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

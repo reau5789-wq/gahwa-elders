@@ -1,0 +1,713 @@
+/* ================================================================
+   가화시찰장로회 — 화면 코드
+   회원: 공지 · 게시판(나눔·기도제목·경조사, 사진·댓글) · 일정(참석 표시) · 회원 명부 · 자료실
+   관리자: 가입 승인 · 관리자 지정/해제 · 직책 지정 · 공지/일정/자료 등록 · 글 관리
+   ================================================================ */
+(function () {
+  const C = window.APP_CONFIG;
+  const S = window.createStore();
+  const $app = document.getElementById('app');
+  let me = null, unread = 0, unreadNotices = 0;
+  const TODAY = new Date();
+  const todayStr = ymd(TODAY);
+
+  /* ---------- 도구 ---------- */
+  function ymd(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+  const DOW = ['일', '월', '화', '수', '목', '금', '토'];
+  const kdate = s => { if (!s) return ''; const d = new Date(s.slice(0, 10) + 'T00:00:00'); return `${d.getMonth() + 1}월 ${d.getDate()}일 (${DOW[d.getDay()]})`; };
+  const kdt = s => { if (!s) return ''; const d = new Date(s); return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+  const ago = s => {
+    const m = (Date.now() - new Date(s).getTime()) / 60000;
+    if (m < 1) return '방금'; if (m < 60) return Math.floor(m) + '분 전'; if (m < 1440) return Math.floor(m / 60) + '시간 전';
+    if (m < 10080) return Math.floor(m / 1440) + '일 전'; return kdate(s);
+  };
+  const digits = s => String(s || '').replace(/[^\d]/g, '');
+  const telHref = s => 'tel:' + digits(s);
+  const smsHref = s => 'sms:' + digits(s);
+  const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+  const mapHref = addr => { const q = encodeURIComponent(String(addr || '').replace(/^\d{5}\s*/, '')); return isMobile ? 'https://m.map.kakao.com/actions/searchView?q=' + q : 'https://map.kakao.com/link/search/' + q; };
+  const safeUrl = u => /^https?:\/\//i.test(u || '') ? u : '';
+  const boardName = id => (C.boards.find(b => b.id === id) || {}).name || '';
+  const isNew = s => s && (Date.now() - new Date(s).getTime()) < 3 * 864e5;
+  const canEdit = item => me && (me.admin || item.uid === me.id);
+  const CH = window.CHURCHES;
+
+  const I = {
+    home: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
+    bell: '<path d="M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8"/><path d="M10.3 20a1.9 1.9 0 0 0 3.4 0"/>',
+    news: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8M8 11h8M8 15h5"/>',
+    chat: '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.8A8 8 0 1 1 21 12z"/><path d="M8.5 11h7M8.5 14h4"/>',
+    cal: '<rect x="3" y="4.5" width="18" height="16.5" rx="2"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4"/>',
+    people: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><circle cx="17" cy="9" r="2.6"/><path d="M16 14.2a5 5 0 0 1 5.5 5"/>',
+    more: '<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>',
+    back: '<path d="M15 5l-7 7 7 7"/>', chev: '<path d="M9 5l7 7-7 7"/>',
+    left: '<path d="M15 5l-7 7 7 7"/>', right: '<path d="M9 5l7 7-7 7"/>',
+    phone: '<path d="M5 4h3l2 5-2.5 1.5a11 11 0 0 0 6 6L15 14l5 2v3a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/>',
+    msg: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
+    map: '<path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',
+    search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+    folder: '<path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2.5h8.5A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"/>',
+    church: '<path d="M12 2v5M9.5 4.5h5M5 21V12l7-5 7 5v9"/><path d="M10 21v-4a2 2 0 0 1 4 0v4M3 21h18"/>',
+    pen: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>',
+    camera: '<path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.5"/>',
+    shield: '<path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/><path d="m9 12 2 2 4-4"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    ext: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
+    share: '<circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="m8.2 10.8 7.6-4.4M8.2 13.2l7.6 4.4"/>',
+    logout: '<path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="M10 16l-4-4 4-4M6 12h10"/>'
+  };
+  const ic = (n, s = 22, w = 1.8) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[n]}</svg>`;
+
+  function toast(msg) {
+    let t = document.querySelector('.toast');
+    if (!t) { t = document.createElement('div'); t.className = 'toast'; document.body.appendChild(t); }
+    t.textContent = msg; t.classList.add('show');
+    clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 2400);
+  }
+  function sheet(title, html, onMount) {
+    const bg = document.createElement('div'); bg.className = 'sheet-bg';
+    bg.innerHTML = `<div class="sheet" role="dialog" aria-label="${esc(title)}"><h3>${esc(title)}</h3>${html}</div>`;
+    bg.addEventListener('click', e => { if (e.target === bg) bg.remove(); });
+    document.body.appendChild(bg);
+    onMount && onMount(bg.querySelector('.sheet'), () => bg.remove());
+  }
+  function confirmBox(msg, okText = '확인') {
+    return new Promise(res => sheet('확인', `<p style="margin:0 0 16px;white-space:pre-wrap">${esc(msg)}</p><div class="btns"><button class="btn line" data-n>취소</button><button class="btn" data-y>${esc(okText)}</button></div>`,
+      (el, close) => { el.querySelector('[data-n]').onclick = () => { close(); res(false); }; el.querySelector('[data-y]').onclick = () => { close(); res(true); }; }));
+  }
+  const go = h => { if (location.hash === h) route(); else location.hash = h; };
+  const busy = (btn, on, label) => { if (!btn) return; btn.disabled = on; if (on) { btn._l = btn.innerHTML; btn.textContent = label || '처리 중…'; } else if (btn._l) btn.innerHTML = btn._l; };
+  const shareText = (title, text) => {
+    if (navigator.share) navigator.share({title, text}).catch(() => {});
+    else { navigator.clipboard && navigator.clipboard.writeText(text); toast('내용을 복사했습니다'); }
+  };
+
+  /* 사진을 휴대폰에서 줄여서(긴 변 1080px, JPEG) 글자 데이터로 바꿉니다 — Firestore 무료 요금제에 저장하기 위해 */
+  function shrinkPhoto(file) {
+    return new Promise((res, rej) => {
+      const img = new Image(), url = URL.createObjectURL(file);
+      img.onload = () => {
+        const tryAt = (size, q) => {
+          const r = Math.min(1, size / Math.max(img.width, img.height));
+          const c = document.createElement('canvas'); c.width = Math.round(img.width * r); c.height = Math.round(img.height * r);
+          const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+          const out = c.toDataURL('image/jpeg', q);
+          return out.length > 600000 && size > 500 ? tryAt(size - 200, Math.max(.5, q - .08)) : out;
+        };
+        URL.revokeObjectURL(url); res(tryAt(C.photo.size, C.photo.quality));
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('사진을 열 수 없습니다')); };
+      img.src = url;
+    });
+  }
+
+  /* ---------- 틀 ---------- */
+  function frame({title, sub, back, tab, body, noTabs, fab}) {
+    const tabs = [['home', '홈', 'home'], ['notices', '공지', 'news'], ['board', '게시판', 'chat'], ['calendar', '일정', 'cal'], ['members', '회원', 'people'], ['more', '더보기', 'more']];
+    return `
+      <header class="topbar">
+        ${back ? `<button class="back" data-back aria-label="뒤로">${ic('back', 26, 2.2)}</button>` : ''}
+        <h1>${esc(title)}${sub ? `<small>${esc(sub)}</small>` : ''}</h1>
+        <button class="iconbtn" data-go="#alerts" aria-label="알림">${ic('bell', 22)}${unread ? `<span class="dot">${unread > 9 ? '9+' : unread}</span>` : ''}</button>
+      </header>
+      ${S.mode === 'demo' ? `<div class="demo-band">체험판 · 입력한 내용은 이 휴대폰에만 저장됩니다 · 이름·연락처는 예시입니다</div>` : ''}
+      <main class="${noTabs ? 'noTabs' : ''}">${body}</main>
+      ${fab || ''}
+      ${noTabs ? '' : `<nav class="tabs"><div class="wrap">${tabs.map(([k, l, i]) =>
+        `<button class="${tab === k ? 'on' : ''}" data-go="#${k}">${ic(i, 24, tab === k ? 2.1 : 1.8)}<span>${l}</span>${k === 'notices' && unreadNotices ? `<span class="badge">${unreadNotices > 9 ? '9+' : unreadNotices}</span>` : ''}</button>`).join('')}</div></nav>`}`;
+  }
+  function bindCommon() {
+    $app.querySelectorAll('[data-go]').forEach(b => b.addEventListener('click', e => { e.preventDefault(); go(b.dataset.go); }));
+    const bk = $app.querySelector('[data-back]'); if (bk) bk.onclick = () => history.length > 1 ? history.back() : go('#home');
+  }
+  async function refreshBadges() {
+    const [ns, notices, read] = await Promise.all([S.listNotifications(), S.listNotices(), S.readIds()]);
+    unread = ns.filter(n => !n.read).length;
+    unreadNotices = notices.filter(n => isNew(n.createdAt) && !read.includes(n.id)).length;
+  }
+
+  function logo(s) {
+    return `<svg width="${s}" height="${s}" viewBox="0 0 48 48" aria-hidden="true"><rect width="48" height="48" rx="12" fill="#24543f"/><path d="M24 7v9M19.5 11.5h9" stroke="#e0b65a" stroke-width="3" stroke-linecap="round"/><path d="M11 39V27l13-9 13 9v12z" fill="#fff"/><path d="M21 39v-6a3 3 0 0 1 6 0v6" fill="#24543f"/></svg>`;
+  }
+
+  /* ---------- 첫 화면 · 가입 ---------- */
+  function viewWelcome() {
+    $app.innerHTML = `
+      <div class="welcome">
+        <div class="logo">${logo(46)}</div>
+        <h1>${esc(C.appName)}</h1>
+        <p class="sub" style="margin-bottom:12px">${esc(C.fullName)}</p>
+        <p class="verse">보라 형제가 연합하여 동거함이 어찌 그리 선하고 아름다운고<b>시편 133:1</b></p>
+        <div class="card">
+          ${S.mode === 'live' ? `
+            <button class="btn google" data-login="google">구글 계정으로 로그인</button>
+            ${C.login.kakao ? `<div class="btns"><button class="btn kakao" data-login="kakao">카카오 계정으로 로그인</button></div>` : ''}
+            <div class="or"><span>또는 이메일로</span></div>
+            <form id="lf">
+              <div class="field"><input class="input" name="email" type="email" inputmode="email" autocomplete="username" placeholder="이메일" required></div>
+              <div class="field"><input class="input" name="pw" type="password" autocomplete="current-password" placeholder="비밀번호" required></div>
+              <button class="btn" type="submit">로그인</button>
+            </form>
+            <div style="text-align:right;margin-top:8px"><button class="linkbtn" data-reset-pw>비밀번호를 잊으셨나요?</button></div>
+            <div style="border-top:1px solid var(--line);margin:18px 0 14px"></div>
+            <p class="small muted" style="margin:0 0 10px">처음 오셨나요? 가입 신청 후 관리자 승인을 받으면 이용하실 수 있습니다.</p>
+            <button class="btn line" data-join>이메일로 회원가입</button>` : `
+            <h2 class="sec" style="margin-top:0">체험판으로 둘러보기</h2>
+            <p class="small muted" style="margin:0 0 14px">실제 운영 전 화면을 미리 보실 수 있습니다. 글쓰기·사진·댓글·참석 표시 모두 직접 해 보세요.</p>
+            <button class="btn" data-demo="member">회원(장로님)으로 체험</button>
+            <div class="btns"><button class="btn soft" data-demo="admin">관리자로 체험</button></div>
+            <div style="border-top:1px solid var(--line);margin:18px 0 14px"></div>
+            <button class="btn line sm" style="width:100%" data-signup>가입 신청 화면 보기</button>`}
+        </div>
+        <div class="foot">${esc(C.fullName)}<br>${esc(C.copyright)}</div>
+      </div>`;
+    const lf = $app.querySelector('#lf');
+    if (lf) lf.onsubmit = async e => {
+      e.preventDefault(); const b = lf.querySelector('button'); busy(b, true, '로그인 중…');
+      try { me = await S.emailSignIn(lf.email.value.trim(), lf.pw.value); await route(); } catch (err) { toast(authMsg(err)); busy(b, false); }
+    };
+    const rp = $app.querySelector('[data-reset-pw]');
+    if (rp) rp.onclick = async () => {
+      const email = lf.email.value.trim(); if (!email) return toast('위 칸에 가입한 이메일을 먼저 적어 주세요');
+      try { await S.resetPassword(email); toast('비밀번호 재설정 메일을 보냈습니다'); } catch (err) { toast(authMsg(err)); }
+    };
+    $app.querySelectorAll('[data-login]').forEach(b => b.onclick = () => doLogin(b.dataset.login, b));
+    const jn = $app.querySelector('[data-join]'); if (jn) jn.onclick = viewJoin;
+    const su = $app.querySelector('[data-signup]'); if (su) su.onclick = viewSignup;
+    $app.querySelectorAll('[data-demo]').forEach(b => b.onclick = async () => { me = await S.demoLogin(b.dataset.demo); location.hash = '#home'; route(); });
+  }
+  function authMsg(e) {
+    return ({
+      'auth/popup-closed-by-user': '로그인 창이 닫혔습니다. 다시 눌러 주세요.',
+      'auth/cancelled-popup-request': '로그인 창이 닫혔습니다. 다시 눌러 주세요.',
+      'auth/popup-blocked': '팝업이 막혀 있습니다. 팝업을 허용해 주세요.',
+      'auth/operation-not-allowed': '이 로그인 방법이 아직 준비되지 않았습니다.',
+      'auth/unauthorized-domain': '로그인이 허용되지 않은 주소입니다. 관리자에게 알려 주세요.',
+      'auth/network-request-failed': '인터넷 연결을 확인해 주세요.',
+      'auth/invalid-email': '이메일 형식이 올바르지 않습니다.',
+      'auth/invalid-credential': '이메일 또는 비밀번호가 맞지 않습니다.',
+      'auth/invalid-login-credentials': '이메일 또는 비밀번호가 맞지 않습니다.',
+      'auth/wrong-password': '이메일 또는 비밀번호가 맞지 않습니다.',
+      'auth/user-not-found': '가입되지 않은 이메일입니다.',
+      'auth/email-already-in-use': '이미 가입된 이메일입니다. 로그인해 주세요.',
+      'auth/weak-password': '비밀번호는 6자 이상으로 해 주세요.',
+      'auth/too-many-requests': '시도가 너무 많습니다. 잠시 후 다시 해 주세요.'
+    })[e.code] || ('처리하지 못했습니다: ' + (e.code || e.message));
+  }
+  function viewJoin() {
+    $app.innerHTML = frame({title: '회원가입', sub: C.appName, back: true, noTabs: true, body: `
+      <div class="note" style="margin:0 0 16px">① 로그인 계정을 만들고 ② 교회·성함을 적어 가입 신청을 하시면, 관리자가 확인 후 승인해 드립니다.</div>
+      <form id="jf">
+        <div class="field"><label>이메일<em>*</em></label><input class="input" name="email" type="email" inputmode="email" autocomplete="email" required placeholder="예) name@naver.com"></div>
+        <div class="field"><label>비밀번호<em>*</em></label><input class="input" name="pw" type="password" autocomplete="new-password" minlength="6" required placeholder="6자 이상"></div>
+        <div class="field"><label>비밀번호 확인<em>*</em></label><input class="input" name="pw2" type="password" autocomplete="new-password" minlength="6" required></div>
+        <button class="btn" type="submit">다음 (가입 정보 입력)</button>
+      </form>`});
+    bindCommon();
+    $app.querySelector('[data-back]').onclick = viewWelcome;
+    const f = $app.querySelector('#jf');
+    f.onsubmit = async e => {
+      e.preventDefault(); if (f.pw.value !== f.pw2.value) return toast('비밀번호가 서로 다릅니다');
+      const b = f.querySelector('button'); busy(b, true, '계정 만드는 중…');
+      try { me = await S.emailSignUp(f.email.value.trim(), f.pw.value); if (me) await route(); else viewSignup(); } catch (err) { toast(authMsg(err)); busy(b, false); }
+    };
+  }
+  async function doLogin(kind, btn) {
+    busy(btn, true, '로그인 중…');
+    try { me = await S.socialSignIn(kind); if (me) await route(); else viewSignup(); }
+    catch (e) { toast(authMsg(e)); console.error(e); busy(btn, false); }
+  }
+  function viewSignup() {
+    $app.innerHTML = frame({title: '가입 신청', sub: C.appName, back: true, noTabs: true, body: `
+      <div class="note" style="margin:0 0 16px">이 앱은 ${esc(C.fullName)} 회원 전용입니다. 관리자가 확인 후 승인해 드립니다.</div>
+      <form id="f">
+        <div class="field"><label>소속 교회<em>*</em></label>
+          <select class="input" name="church" required><option value="">교회를 골라 주세요</option>${CH.map(c => `<option>${esc(c[0])}</option>`).join('')}<option value="_etc">목록에 없음 (직접 입력)</option></select></div>
+        <div class="field" id="etc" hidden><label>교회 이름<em>*</em></label><input class="input" name="churchEtc" placeholder="교회 이름 ('교회'는 빼고)"></div>
+        <div class="two">
+          <div class="field"><label>성함<em>*</em></label><input class="input" name="name" required autocomplete="name" value="${esc(S.authName())}"></div>
+          <div class="field"><label>구분<em>*</em></label><select class="input" name="type">${C.elderTypes.map(t => `<option>${t}</option>`).join('')}</select></div>
+        </div>
+        <div class="field"><label>휴대폰 번호<em>*</em></label><input class="input" name="phone" type="tel" inputmode="tel" required placeholder="010-0000-0000" autocomplete="tel"></div>
+        <label class="check"><input type="checkbox" name="agree" required><span class="small">장로회 운영을 위해 성함·교회·구분·휴대폰 번호와 로그인 이메일을 수집하고, 승인된 회원끼리 명부로 볼 수 있게 하는 데 동의합니다. 정보는 Google Firebase(국외 서버)에서 처리됩니다. <a href="privacy.html" target="_blank">개인정보처리방침</a></span></label>
+        <button class="btn" type="submit">가입 신청</button>
+      </form>`});
+    bindCommon();
+    const f = $app.querySelector('#f');
+    f.church.onchange = () => { const on = f.church.value === '_etc'; $app.querySelector('#etc').hidden = !on; f.churchEtc.required = on; };
+    $app.querySelector('[data-back]').onclick = async () => { if (S.mode === 'live') await S.logout(); me = null; viewWelcome(); };
+    f.onsubmit = async e => {
+      e.preventDefault();
+      if (digits(f.phone.value).length < 10) return toast('휴대폰 번호를 확인해 주세요');
+      const church = f.church.value === '_etc' ? f.churchEtc.value.trim().replace(/교회$/, '') : f.church.value;
+      me = await S.signup({church, name: f.name.value.trim(), type: f.type.value, phone: f.phone.value.trim()});
+      if (me.status === 'approved') toast('관리자로 가입되었습니다');
+      route();
+    };
+  }
+  function viewPending() {
+    $app.innerHTML = `
+      <div class="welcome">
+        <div class="logo">${logo(46)}</div>
+        <h1>승인을 기다리고 있습니다</h1>
+        <p class="sub">${esc(me.church)}교회 ${esc(me.name)} 장로님</p>
+        <div class="card">
+          <p style="margin:0 0 16px">${me.status === 'rejected' ? '가입 신청이 반려되었습니다. 관리자에게 문의해 주세요.' : '관리자가 확인하고 있습니다. 승인되면 바로 이용하실 수 있습니다.'}</p>
+          <button class="btn" data-r>승인 여부 다시 확인</button>
+          ${S.mode === 'demo' ? `<div class="note gold">체험판: 관리자 화면으로 들어가 방금 신청을 직접 승인해 보실 수 있습니다.</div><div class="btns"><button class="btn soft" data-admin>관리자로 승인해 보기</button></div>` : ''}
+          <div class="btns">${S.mode === 'live' ? `<button class="btn line sm" data-logout>다른 계정으로</button>` : ''}<button class="btn danger sm" data-cancel>신청 취소</button></div>
+        </div>
+      </div>`;
+    $app.querySelector('[data-r]').onclick = async () => { me = await S.refreshMe(); if (me && me.status === 'approved') { toast('승인되었습니다'); go('#home'); } else toast('아직 승인 전입니다'); route(); };
+    const a = $app.querySelector('[data-admin]'); if (a) a.onclick = async () => { me = await S.demoLogin('admin'); location.hash = '#admin/members'; route(); };
+    $app.querySelector('[data-cancel]').onclick = async () => { if (await confirmBox('가입 신청을 취소할까요?', '취소하기')) { await S.withdraw(); me = null; route(); } };
+    const lo = $app.querySelector('[data-logout]'); if (lo) lo.onclick = async () => { await S.logout(); me = null; route(); };
+  }
+
+  /* ---------- 홈 ---------- */
+  async function viewHome() {
+    const [notices, events, posts, read, pend] = await Promise.all([S.listNotices(), S.listEvents(), S.listPosts(), S.readIds(), me.admin ? S.listMembers('pending') : []]);
+    const next = events.filter(e => e.date >= todayStr)[0];
+    const my = next && (next.attend || {})[me.id];
+    $app.innerHTML = frame({title: C.appName, sub: C.fullName, tab: 'home', body: `
+      <div class="hello">
+        <div class="who">${esc(me.name)} 장로님, 평안하십니까</div>
+        <div class="ch">${esc(me.church)}교회${me.office ? ' · ' + esc(me.office) : ''}</div>
+      </div>
+      ${me.admin ? `<button class="adminbar" data-go="#admin">${ic('shield', 26)}<span class="grow"><b>관리자</b><span class="small">${pend.length ? `가입 승인 대기 ${pend.length}명 · ` : ''}공지·일정·자료 등록 · 회원 관리</span></span>${ic('chev', 20)}</button>` : ''}
+      ${next ? `<h2 class="sec">다음 모임 <a href="#calendar">일정 보기</a></h2>${eventCard(next)}` : ''}
+      <div class="quick">
+        <button data-go="#write"><span class="ic">${ic('pen')}</span><b>글쓰기</b><span>나눔·기도제목·경조사</span></button>
+        <button data-go="#members"><span class="ic">${ic('people')}</span><b>회원 명부</b><span>전화·문자 바로 하기</span></button>
+        <button data-go="#files"><span class="ic gold">${ic('folder')}</span><b>자료실</b><span>회칙·회의록·회비</span></button>
+        <button data-go="#churches"><span class="ic gold">${ic('church')}</span><b>시찰 교회</b><span>${CH.length}개 교회 · 길찾기</span></button>
+      </div>
+      <h2 class="sec">공지 <a href="#notices">전체 보기</a></h2>
+      <div class="list">${notices.slice(0, 3).map(n => noticeRow(n, read)).join('') || '<div class="empty">공지가 없습니다</div>'}</div>
+      <h2 class="sec">게시판 새 글 <a href="#board">전체 보기</a></h2>
+      <div class="list">${posts.slice(0, 4).map(p => postRow(p, read)).join('') || '<div class="empty">아직 글이 없습니다</div>'}</div>
+    `});
+    bindCommon(); bindAttend(events, viewHome);
+  }
+  function noticeRow(n, read) {
+    const nw = isNew(n.createdAt) && !read.includes(n.id);
+    return `<a class="row ${nw ? 'unread' : ''}" href="#notice/${n.id}"><span class="grow"><span class="t">${n.pinned ? '<span class="pill gold">필독</span> ' : ''}${n.urgent ? '<span class="pill bad">긴급</span> ' : ''}${esc(n.title)}</span><span class="s">${kdate(n.createdAt)}</span></span><span class="chev">${ic('chev', 18)}</span></a>`;
+  }
+  function postRow(p, read) {
+    const nw = isNew(p.createdAt) && !read.includes(p.id);
+    return `<a class="row ${nw ? 'unread' : ''}" href="#post/${p.id}"><span class="grow"><span class="t"><span class="pill navy">${esc(boardName(p.cat))}</span> ${esc(p.title)}</span><span class="s">${esc(p.name)} · ${esc(p.church)} · ${ago(p.createdAt)}${p.photoCount ? ' · 사진 ' + p.photoCount : ''}${p.commentCount ? ' · 댓글 ' + p.commentCount : ''}</span></span><span class="chev">${ic('chev', 18)}</span></a>`;
+  }
+
+  /* ---------- 공지 ---------- */
+  async function viewNotices() {
+    const [all, read] = await Promise.all([S.listNotices(), S.readIds()]);
+    $app.innerHTML = frame({title: '공지', sub: C.appName, tab: 'notices', body: `
+      <div class="list">${all.map(n => noticeRow(n, read)).join('') || '<div class="empty">공지가 없습니다</div>'}</div>`,
+      fab: me.admin ? `<button class="btn fab" data-go="#admin/notice">${ic('plus', 22)} 공지 쓰기</button>` : ''});
+    bindCommon();
+  }
+  async function viewNotice(id) {
+    const n = (await S.listNotices()).find(x => x.id === id); if (!n) return go('#notices');
+    await S.markRead(id); await refreshBadges();
+    $app.innerHTML = frame({title: '공지', back: true, tab: 'notices', body: `
+      <div class="card article">
+        ${n.pinned ? '<span class="pill gold">필독</span> ' : ''}${n.urgent ? '<span class="pill bad">긴급</span>' : ''}
+        <h3>${esc(n.title)}</h3>
+        <div class="meta">${kdate(n.createdAt)} · ${esc(n.author || '관리자')}</div>
+        <div class="body">${esc(n.body)}</div>
+        ${safeUrl(n.link) ? `<div class="btns"><a class="btn soft" href="${esc(n.link)}" target="_blank" rel="noopener">${ic('ext', 18)} 첨부 자료 열기</a></div>` : ''}
+      </div>
+      <div class="btns"><button class="btn line" data-share>${ic('share', 18)} 카카오톡 등으로 보내기</button></div>
+      ${me.admin ? `<div class="btns"><button class="btn danger" data-del>이 공지 삭제</button></div>` : ''}`});
+    bindCommon();
+    $app.querySelector('[data-share]').onclick = () => shareText(n.title, `[${C.appName}] ${n.title}\n\n${n.body}`);
+    const del = $app.querySelector('[data-del]');
+    if (del) del.onclick = async () => { if (await confirmBox('이 공지를 삭제할까요?', '삭제')) { await S.deleteNotice(id); toast('삭제했습니다'); go('#notices'); } };
+  }
+
+  /* ---------- 게시판 ---------- */
+  let boardTab = '';
+  async function viewBoard() {
+    const [posts, read] = await Promise.all([S.listPosts(boardTab), S.readIds()]);
+    $app.innerHTML = frame({title: '게시판', sub: '나눔 · 기도제목 · 경조사', tab: 'board', body: `
+      <div class="seg"><button data-t="" class="${!boardTab ? 'on' : ''}">전체</button>${C.boards.map(b => `<button data-t="${b.id}" class="${boardTab === b.id ? 'on' : ''}">${b.name}</button>`).join('')}</div>
+      <div class="list">${posts.map(p => postRow(p, read)).join('') || '<div class="empty">아직 글이 없습니다. 첫 글을 남겨 주세요.</div>'}</div>`,
+      fab: `<button class="btn fab" data-go="#write">${ic('pen', 22)} 글쓰기</button>`});
+    bindCommon();
+    $app.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { boardTab = b.dataset.t; viewBoard(); });
+  }
+  async function viewPost(id) {
+    const p = await S.getPost(id); if (!p) { toast('삭제된 글입니다'); return go('#board'); }
+    const [photos, cmts] = await Promise.all([S.getPhotos(p), S.listComments(id)]);
+    await S.markRead(id);
+    $app.innerHTML = frame({title: boardName(p.cat), sub: '게시판', back: true, tab: 'board', body: `
+      <div class="card article post">
+        <div class="who"><span class="avatar">${esc(p.name.slice(0, 1))}</span><span class="grow"><b>${esc(p.name)} 장로</b><div class="small muted">${esc(p.church)}교회 · ${kdt(p.createdAt)}${p.updatedAt ? ' (수정됨)' : ''}</div></span></div>
+        <h3>${esc(p.title)}</h3>
+        <div class="body">${esc(p.body)}</div>
+        ${photos.length ? `<div class="photos">${photos.map(src => `<img src="${src}" alt="첨부 사진" loading="lazy">`).join('')}</div>` : ''}
+      </div>
+      <div class="btns"><button class="btn line sm" data-share>${ic('share', 18)} 보내기</button>${canEdit(p) ? `<button class="btn soft sm" data-edit>수정</button><button class="btn danger sm" data-del>삭제</button>` : ''}</div>
+      <h2 class="sec">댓글 ${cmts.length}</h2>
+      <div class="card">
+        ${cmts.map(c => `<div class="cmt"><div class="h"><span><b>${esc(c.name)}</b> · ${esc(c.church)} · ${ago(c.createdAt)}</span>${canEdit(c) ? `<button class="linkbtn" data-delc="${c.id}">삭제</button>` : ''}</div><div class="b">${esc(c.body)}</div></div>`).join('') || '<div class="muted small">첫 댓글을 남겨 주세요</div>'}
+        <form id="cf" style="margin-top:14px"><textarea class="input" name="body" style="min-height:70px" placeholder="${p.cat === 'prayer' ? '예) 함께 기도하겠습니다' : '댓글을 적어 주세요'}" required maxlength="1000"></textarea>
+        <div class="btns"><button class="btn" type="submit">댓글 남기기</button></div></form>
+      </div>`});
+    bindCommon();
+    $app.querySelector('[data-share]').onclick = () => shareText(p.title, `[${C.appName} ${boardName(p.cat)}] ${p.title}\n${p.name} 장로 (${p.church})\n\n${p.body}`);
+    const ed = $app.querySelector('[data-edit]'); if (ed) ed.onclick = () => go('#write/' + id);
+    const del = $app.querySelector('[data-del]');
+    if (del) del.onclick = async () => { if (await confirmBox('이 글을 삭제할까요? 사진과 댓글도 함께 지워집니다.', '삭제')) { await S.deletePost(id); toast('삭제했습니다'); go('#board'); } };
+    $app.querySelectorAll('[data-delc]').forEach(b => b.onclick = async () => { if (await confirmBox('댓글을 삭제할까요?', '삭제')) { await S.deleteComment(cmts.find(c => c.id === b.dataset.delc)); viewPost(id); } });
+    const cf = $app.querySelector('#cf');
+    cf.onsubmit = async e => {
+      e.preventDefault(); const b = cf.querySelector('button'); busy(b, true, '올리는 중…');
+      try { await S.addComment(id, cf.body.value.trim()); viewPost(id); } catch (err) { toast('올리지 못했습니다'); busy(b, false); }
+    };
+  }
+  async function viewWrite(id) {
+    const old = id ? await S.getPost(id) : null;
+    if (id && (!old || !canEdit(old))) return go('#board');
+    let photos = [];
+    const draw = () => {
+      $app.querySelector('#thumbs').innerHTML = photos.map((src, i) => `<div><img src="${src}" alt=""><button type="button" data-rm="${i}" aria-label="사진 빼기">×</button></div>`).join('');
+      $app.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { photos.splice(+b.dataset.rm, 1); draw(); });
+      const pb = $app.querySelector('[data-pick]'); if (pb) pb.disabled = photos.length >= C.photo.max;
+    };
+    $app.innerHTML = frame({title: old ? '글 수정' : '글쓰기', sub: '게시판', back: true, tab: 'board', body: `
+      <form id="f">
+        <div class="field"><label>분류</label><div class="seg" style="margin:0">${C.boards.map(b => `<button type="button" data-cat="${b.id}">${b.name}</button>`).join('')}</div></div>
+        <div class="field"><label>제목<em>*</em></label><input class="input" name="title" required maxlength="60" value="${esc(old ? old.title : '')}"></div>
+        <div class="field"><label>내용<em>*</em></label><textarea class="input" name="body" required style="min-height:180px" maxlength="5000">${esc(old ? old.body : '')}</textarea></div>
+        ${old ? `<div class="hint" style="margin-bottom:14px">사진은 글을 새로 쓸 때만 올릴 수 있습니다.</div>` : `
+        <div class="field"><label>사진 (최대 ${C.photo.max}장)</label>
+          <input type="file" accept="image/*" multiple hidden id="pf">
+          <button type="button" class="btn soft" data-pick>${ic('camera', 20)} 사진 고르기</button>
+          <div class="thumbs" id="thumbs"></div>
+          <div class="hint">사진은 휴대폰에서 알맞은 크기로 줄여서 올라갑니다.</div></div>`}
+        <button class="btn" type="submit">${old ? '수정 완료' : '올리기'}</button>
+      </form>`});
+    bindCommon();
+    const f = $app.querySelector('#f');
+    let cat = old ? old.cat : (boardTab || 'share');
+    const setCat = () => f.querySelectorAll('[data-cat]').forEach(b => b.classList.toggle('on', b.dataset.cat === cat));
+    f.querySelectorAll('[data-cat]').forEach(b => b.onclick = () => { cat = b.dataset.cat; setCat(); if (cat === 'family' && !f.body.value) f.body.value = '· 내용:\n· 일시:\n· 장소:\n· 연락처:'; });
+    setCat();
+    const pf = $app.querySelector('#pf');
+    if (pf) {
+      $app.querySelector('[data-pick]').onclick = () => pf.click();
+      pf.onchange = async () => {
+        const files = [...pf.files].slice(0, C.photo.max - photos.length); pf.value = '';
+        toast('사진을 준비하고 있습니다…');
+        for (const file of files) { try { photos.push(await shrinkPhoto(file)); } catch (e) { toast(e.message); } }
+        draw();
+      };
+      draw();
+    }
+    f.onsubmit = async e => {
+      e.preventDefault(); const b = f.querySelector('button[type=submit]'); busy(b, true, '올리는 중…');
+      try {
+        const data = {cat, title: f.title.value.trim(), body: f.body.value.trim()};
+        if (old) { await S.updatePost(id, data); toast('수정했습니다'); location.replace('#post/' + id); }
+        else { const x = await S.addPost(data, photos); toast('글을 올렸습니다'); boardTab = ''; location.replace('#post/' + x.id); }
+      } catch (err) { console.error(err); toast('올리지 못했습니다. 사진 수를 줄여 다시 해 주세요.'); busy(b, false); }
+    };
+  }
+
+  /* ---------- 일정 ---------- */
+  function eventCard(e) {
+    const d = new Date(e.date + 'T00:00:00'), a = e.attend || {}, mine = a[me.id];
+    const yes = Object.values(a).filter(v => v === 'y').length, no = Object.values(a).filter(v => v === 'n').length;
+    const past = e.date < todayStr;
+    return `<div class="evcard"><span class="datebox ${e.important ? 'imp' : ''}"><small>${d.getMonth() + 1}월</small><b>${d.getDate()}</b><small>${DOW[d.getDay()]}</small></span>
+      <span class="grow"><span class="t">${esc(e.title)}</span><div class="s">${[e.time, e.place].filter(Boolean).map(esc).join(' · ') || kdate(e.date)}</div>
+      <div class="s">참석 ${yes}명 · 불참 ${no}명${me.admin ? ` · <a href="#" data-who="${e.id}">명단</a>` : ''}</div>
+      ${past ? '' : `<div class="attend"><button class="y ${mine === 'y' ? 'on' : ''}" data-att="${e.id}" data-v="y">참석</button><button class="n ${mine === 'n' ? 'on' : ''}" data-att="${e.id}" data-v="n">불참</button></div>`}
+      ${e.place && !past ? `<div class="btns" style="margin-top:6px"><a class="btn line sm" href="${mapHref(e.place.replace(/\(.*?\)/g, ''))}" target="_blank" rel="noopener">${ic('map', 16)} 길찾기</a><button class="btn line sm" data-ics="${e.id}">${ic('cal', 16)} 내 달력에</button></div>` : ''}
+      </span></div>`;
+  }
+  function bindAttend(events, again) {
+    $app.querySelectorAll('[data-att]').forEach(b => b.onclick = async () => {
+      const e = events.find(x => x.id === b.dataset.att), cur = (e.attend || {})[me.id];
+      await S.setAttend(e.id, cur === b.dataset.v ? null : b.dataset.v);
+      toast(cur === b.dataset.v ? '표시를 지웠습니다' : b.dataset.v === 'y' ? '참석으로 표시했습니다' : '불참으로 표시했습니다'); again();
+    });
+    $app.querySelectorAll('[data-who]').forEach(b => b.onclick = async ev => {
+      ev.preventDefault();
+      const e = events.find(x => x.id === b.dataset.who), ms = await S.listMembers('approved'), a = e.attend || {};
+      const nm = v => ms.filter(m => a[m.id] === v).map(m => `${esc(m.name)}(${esc(m.church)})`).join(', ') || '없음';
+      const none = ms.filter(m => !a[m.id]).length;
+      sheet(e.title, `<p class="small"><b>참석</b><br>${nm('y')}</p><p class="small"><b>불참</b><br>${nm('n')}</p><p class="small muted">아직 표시 안 함 ${none}명</p><button class="btn" data-x>닫기</button>`, (el, close) => el.querySelector('[data-x]').onclick = close);
+    });
+    $app.querySelectorAll('[data-ics]').forEach(b => b.onclick = () => {
+      const e = events.find(x => x.id === b.dataset.ics); if (!e) return;
+      const t = e.time ? e.time.replace(':', '') + '00' : '';
+      const start = e.date.replace(/-/g, '') + (t ? 'T' + t : '');
+      const end = t ? e.date.replace(/-/g, '') + 'T' + String(+t.slice(0, 2) + 2).padStart(2, '0') + t.slice(2) : ymd(new Date(new Date(e.date + 'T00:00:00').getTime() + 864e5)).replace(/-/g, '');
+      const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//gahwa-elders//KO', 'BEGIN:VEVENT', 'UID:' + e.id + '@gahwa',
+        (t ? 'DTSTART;TZID=Asia/Seoul:' : 'DTSTART;VALUE=DATE:') + start, (t ? 'DTEND;TZID=Asia/Seoul:' : 'DTEND;VALUE=DATE:') + end,
+        'SUMMARY:[장로회] ' + e.title, e.place ? 'LOCATION:' + e.place : '', 'END:VEVENT', 'END:VCALENDAR'].filter(Boolean).join('\r\n');
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([ics], {type: 'text/calendar'})); a.download = `${e.date}_${e.title}.ics`; a.click();
+      toast('휴대폰 달력에 추가할 파일을 열었습니다');
+    });
+  }
+  let calY = TODAY.getFullYear(), calM = TODAY.getMonth(), calSel = '';
+  async function viewCalendar() {
+    const events = await S.listEvents();
+    const first = new Date(calY, calM, 1), start = first.getDay(), days = new Date(calY, calM + 1, 0).getDate();
+    const has = new Set(events.map(e => e.date));
+    let cells = '';
+    for (let i = 0; i < start; i++) cells += `<span class="d other"></span>`;
+    for (let d = 1; d <= days; d++) {
+      const s = ymd(new Date(calY, calM, d)), dow = (start + d - 1) % 7;
+      cells += `<button class="d ${dow === 0 ? 'sun' : ''} ${s === todayStr ? 'today' : ''} ${s === calSel ? 'sel' : ''}" data-d="${s}">${d}${has.has(s) ? '<i></i>' : ''}</button>`;
+    }
+    const upcoming = events.filter(e => e.date >= todayStr);
+    const shown = calSel ? events.filter(e => e.date === calSel) : upcoming;
+    $app.innerHTML = frame({title: '일정', sub: C.appName, tab: 'calendar', body: `
+      <div class="cal">
+        <div class="head"><button data-m="-1" aria-label="이전 달">${ic('left', 20, 2.2)}</button><b>${calY}년 ${calM + 1}월</b><button data-m="1" aria-label="다음 달">${ic('right', 20, 2.2)}</button></div>
+        <div class="grid">${DOW.map(d => `<span class="dow">${d}</span>`).join('')}${cells}</div>
+      </div>
+      <h2 class="sec">${calSel ? kdate(calSel) : '앞으로의 일정'}${calSel ? ' <button data-all>앞으로의 일정 보기</button>' : ''}</h2>
+      ${shown.map(eventCard).join('') || `<div class="list"><div class="empty">${calSel ? '이날 일정이 없습니다' : '예정된 일정이 없습니다'}</div></div>`}`,
+      fab: me.admin ? `<button class="btn fab" data-go="#admin/event">${ic('plus', 22)} 일정 등록</button>` : ''});
+    bindCommon(); bindAttend(events, viewCalendar);
+    $app.querySelectorAll('[data-m]').forEach(b => b.onclick = () => { calM += +b.dataset.m; if (calM < 0) { calM = 11; calY--; } if (calM > 11) { calM = 0; calY++; } viewCalendar(); });
+    $app.querySelectorAll('[data-d]').forEach(b => b.onclick = () => { calSel = calSel === b.dataset.d ? '' : b.dataset.d; viewCalendar(); });
+    const al = $app.querySelector('[data-all]'); if (al) al.onclick = () => { calSel = ''; viewCalendar(); };
+  }
+
+  /* ---------- 회원 명부 ---------- */
+  let memQ = '';
+  async function viewMembers() {
+    const all = (await S.listMembers('approved')).sort((a, b) => a.church.localeCompare(b.church, 'ko') || a.name.localeCompare(b.name, 'ko'));
+    const draw = () => {
+      const q = memQ.trim();
+      const rows = all.filter(m => !q || (m.name + m.church + (m.office || '')).includes(q));
+      const officers = rows.filter(m => m.office).sort((a, b) => C.offices.indexOf(a.office) - C.offices.indexOf(b.office));
+      const groups = {}; rows.forEach(m => (groups[m.church] = groups[m.church] || []).push(m));
+      const one = m => `<div class="mem"><span class="avatar">${esc(m.name.slice(0, 1))}</span><span class="grow"><span class="t">${esc(m.name)} ${m.office ? `<span class="pill gold">${esc(m.office)}</span>` : ''}${m.admin ? ' <span class="pill navy">관리자</span>' : ''}</span><span class="s">${esc(m.church)}교회 · ${esc(m.type || '')}</span></span>
+        ${m.phone ? `<a class="call" href="${smsHref(m.phone)}" aria-label="${esc(m.name)} 문자">${ic('msg', 20)}</a><a class="call" href="${telHref(m.phone)}" aria-label="${esc(m.name)} 전화">${ic('phone', 20)}</a>` : ''}</div>`;
+      $app.querySelector('#ml').innerHTML =
+        (!q && officers.length ? `<h2 class="sec">임원</h2><div class="list">${officers.map(one).join('')}</div>` : '') +
+        `<h2 class="sec">교회별 <span class="muted small">${rows.length}명</span></h2><div class="list">${Object.keys(groups).map(g => `<div class="grp">${esc(g)}교회 · ${groups[g].length}명</div>${groups[g].map(one).join('')}`).join('') || '<div class="empty">찾는 분이 없습니다</div>'}</div>`;
+    };
+    $app.innerHTML = frame({title: '회원 명부', sub: `승인된 회원 ${all.length}명`, tab: 'members', body: `
+      <div class="search">${ic('search', 20)}<input class="input" id="q" type="search" placeholder="이름·교회로 찾기" value="${esc(memQ)}"></div>
+      <div id="ml"></div>
+      <p class="hint" style="margin:12px 2px 0">명부는 승인된 회원만 볼 수 있습니다. 외부로 옮기지 말아 주세요.</p>`});
+    bindCommon(); draw();
+    $app.querySelector('#q').oninput = e => { memQ = e.target.value; draw(); };
+  }
+
+  /* ---------- 자료실 · 교회 ---------- */
+  async function viewFiles() {
+    const files = await S.listFiles();
+    $app.innerHTML = frame({title: '자료실', sub: '회칙 · 회의록 · 회비', back: true, tab: 'more', body: `
+      <div class="list">${files.map(f => `<a class="row" href="${esc(safeUrl(f.url) || '#')}" target="_blank" rel="noopener"><span class="datebox">${ic('folder', 22)}</span><span class="grow"><span class="t">${esc(f.title)}</span><span class="s">${esc(f.memo || '')}${f.memo ? ' · ' : ''}${kdate(f.createdAt)}</span></span><span class="chev">${ic('ext', 18)}</span></a>`).join('') || '<div class="empty">등록된 자료가 없습니다</div>'}</div>
+      <div class="note">자료 파일(한글·PDF·엑셀)은 구글 드라이브 등에 두고, 여기서는 바로 열 수 있게 연결해 둡니다.</div>`,
+      fab: me.admin ? `<button class="btn fab" data-go="#admin/files">${ic('plus', 22)} 자료 등록</button>` : ''});
+    bindCommon();
+  }
+  function viewChurches() {
+    $app.innerHTML = frame({title: '가화시찰 교회', sub: `${CH.length}개 교회`, back: true, tab: 'more', body: `
+      <div class="search">${ic('search', 20)}<input class="input" id="q" type="search" placeholder="교회 이름·지역으로 찾기"></div>
+      <div id="cl"></div>`});
+    bindCommon();
+    const draw = q => $app.querySelector('#cl').innerHTML = CH.filter(c => !q || (c[0] + c[2]).includes(q)).map(c => `
+      <div class="church"><div class="nm">${esc(c[0])}교회</div>${c[1] ? `<div class="ps">담임 ${esc(c[1])} 목사</div>` : ''}<div class="ad">${esc(c[2].replace(/^\d{5}\s*/, ''))}</div>
+      <div class="acts">${c[3] ? `<a href="${telHref(c[3])}">${ic('phone', 16)} 전화</a>` : ''}<a href="${mapHref(c[2])}" target="_blank" rel="noopener">${ic('map', 16)} 길찾기</a></div></div>`).join('') || '<div class="empty">찾는 교회가 없습니다</div>';
+    draw('');
+    $app.querySelector('#q').oninput = e => draw(e.target.value.trim());
+  }
+
+  /* ---------- 더보기 · 알림 ---------- */
+  function viewMore() {
+    const fs = localStorage.getItem('ge_fs') || 'm';
+    $app.innerHTML = frame({title: '더보기', sub: C.appName, tab: 'more', body: `
+      <div class="card"><b>${esc(me.name)} 장로님</b>${me.office ? ` <span class="pill gold">${esc(me.office)}</span>` : ''}${me.admin ? ' <span class="pill navy">관리자</span>' : ''}
+        <div class="small muted">${esc(me.church)}교회 · ${esc(me.type || '')} · ${esc(me.phone || '')}</div>
+        <div class="btns"><button class="btn line sm" data-myedit>내 정보 고치기</button></div></div>
+      <div class="list" style="margin-top:12px">
+        <a class="row" href="#files"><span class="grow"><span class="t">자료실</span><span class="s">회칙·회의록·회비 내역</span></span><span class="chev">${ic('chev', 18)}</span></a>
+        <a class="row" href="#churches"><span class="grow"><span class="t">가화시찰 교회</span><span class="s">${CH.length}개 교회 · 전화·길찾기</span></span><span class="chev">${ic('chev', 18)}</span></a>
+        ${me.admin ? `<a class="row" href="#admin"><span class="grow"><span class="t">관리자 화면</span><span class="s">가입 승인 · 관리자 지정 · 등록</span></span><span class="chev">${ic('chev', 18)}</span></a>` : ''}
+      </div>
+      <h2 class="sec">글자 크기</h2>
+      <div class="seg">${[['m', '보통'], ['l', '크게'], ['xl', '아주 크게']].map(([k, l]) => `<button data-fs="${k}" class="${fs === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+      <h2 class="sec">앱 정보</h2>
+      <div class="list">
+        <a class="row" href="privacy.html" target="_blank"><span class="grow"><span class="t">개인정보처리방침</span></span><span class="chev">${ic('chev', 18)}</span></a>
+        <div class="row" style="cursor:default"><span class="grow"><span class="t">버전</span></span><span class="muted small">${C.version}${S.mode === 'demo' ? ' (체험판)' : ''}</span></div>
+      </div>
+      <div class="btns"><button class="btn line" data-logout>${ic('logout', 20)} ${S.mode === 'demo' ? '체험 마치기' : '로그아웃'}</button></div>
+      ${S.mode === 'live' ? `<div class="btns"><button class="btn danger sm" data-out>회원 탈퇴</button></div>` : `<div class="btns"><button class="btn danger sm" data-reset>체험 자료 처음 상태로</button></div>`}
+      <div class="foot">${esc(C.fullName)}<br>${esc(C.copyright)}</div>`});
+    bindCommon();
+    $app.querySelectorAll('[data-fs]').forEach(b => b.onclick = () => { localStorage.setItem('ge_fs', b.dataset.fs); applyFs(); viewMore(); });
+    $app.querySelector('[data-logout]').onclick = async () => {
+      if (await confirmBox(S.mode === 'demo' ? '체험을 마치고 첫 화면으로 갈까요?' : '로그아웃할까요?', '확인')) { await S.logout(); me = null; location.hash = ''; route(); }
+    };
+    const out = $app.querySelector('[data-out]');
+    if (out) out.onclick = async () => { if (await confirmBox('탈퇴하면 회원 정보가 지워집니다. 계속할까요?', '탈퇴')) { await S.withdraw(); me = null; location.hash = ''; route(); } };
+    const rs = $app.querySelector('[data-reset]');
+    if (rs) rs.onclick = async () => { if (await confirmBox('체험 중 입력한 내용을 모두 지울까요?', '지우기')) { await S.resetDemo(); me = null; location.hash = ''; route(); } };
+    $app.querySelector('[data-myedit]').onclick = () => sheet('내 정보 고치기', `<form id="mf">
+        <div class="field"><label>성함</label><input class="input" name="name" value="${esc(me.name)}" required></div>
+        <div class="field"><label>구분</label><select class="input" name="type">${C.elderTypes.map(t => `<option ${t === me.type ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+        <div class="field"><label>휴대폰</label><input class="input" name="phone" type="tel" value="${esc(me.phone || '')}" required></div>
+        <div class="hint" style="margin-bottom:12px">교회를 옮기셨으면 관리자에게 말씀해 주세요.</div>
+        <button class="btn" type="submit">저장</button></form>`, (el, close) => {
+      const f = el.querySelector('#mf');
+      f.onsubmit = async e => { e.preventDefault(); me = await S.updateMe({name: f.name.value.trim(), type: f.type.value, phone: f.phone.value.trim()}); close(); toast('저장했습니다'); viewMore(); };
+    });
+  }
+  function applyFs() { const fs = localStorage.getItem('ge_fs') || 'm'; document.documentElement.className = fs === 'm' ? '' : 'fs-' + fs; }
+
+  async function viewAlerts() {
+    const ns = await S.listNotifications();
+    $app.innerHTML = frame({title: '알림', back: true, tab: 'home', body: `
+      <div class="list">${ns.map(n => `<a class="row ${n.read ? '' : 'unread'}" href="#${esc(n.link || 'home')}"><span class="grow"><span class="t">${esc(n.title)}</span><span class="s">${esc(n.body)} · ${kdt(n.createdAt)}</span></span><span class="chev">${ic('chev', 18)}</span></a>`).join('') || '<div class="empty">새 알림이 없습니다</div>'}</div>
+      <div class="note small">새 공지·일정·게시글, 내 글의 댓글 소식이 여기에 모입니다.</div>`});
+    bindCommon();
+    await S.markNotificationsRead(); unread = 0;
+    const dot = $app.querySelector('.iconbtn .dot'); if (dot) dot.remove();
+  }
+
+  /* ---------- 관리자 ---------- */
+  async function viewAdmin(sub) {
+    if (!me.admin) return go('#home');
+    sub = sub || 'members';
+    const pend = await S.listMembers('pending');
+    const tabs = [['members', '회원 관리' + (pend.length ? ` ${pend.length}` : '')], ['notice', '공지'], ['event', '일정'], ['files', '자료실']];
+    let body = `<div class="seg">${tabs.map(([k, l]) => `<button class="${sub === k ? 'on' : ''}" data-go="#admin/${k}">${l}</button>`).join('')}</div>`;
+
+    if (sub === 'members') {
+      const ok = (await S.listMembers('approved')).sort((a, b) => (b.admin - a.admin) || a.church.localeCompare(b.church, 'ko'));
+      const admins = ok.filter(m => m.admin).length;
+      body += `<div class="stat"><div><b>${ok.length}</b><span>승인 회원</span></div><div><b>${pend.length}</b><span>승인 대기</span></div><div><b>${admins}</b><span>관리자</span></div></div>
+        <h2 class="sec">가입 승인 대기 ${pend.length}명</h2>
+        ${pend.map(m => `<div class="card" style="margin-bottom:8px"><b>${esc(m.name)} ${esc(m.type)}</b><div class="small muted">${esc(m.church)}교회 · ${esc(m.phone)} · ${kdt(m.createdAt)}</div>
+          <div class="btns"><button class="btn sm" data-ok="${m.id}">승인</button><button class="btn danger sm" data-no="${m.id}">반려</button><a class="btn line sm" href="${telHref(m.phone)}">${ic('phone', 16)} 확인 전화</a></div></div>`).join('') || '<div class="list"><div class="empty">승인 대기 중인 신청이 없습니다</div></div>'}
+        <h2 class="sec">승인된 회원 ${ok.length}명</h2>
+        <p class="hint" style="margin:-4px 2px 10px">이름을 누르면 직책을 정하거나 관리자로 지정할 수 있습니다.</p>
+        <div class="list">${ok.map(m => `<button class="row" data-m="${m.id}"><span class="grow"><span class="t">${esc(m.name)} ${m.office ? `<span class="pill gold">${esc(m.office)}</span>` : ''} ${m.admin ? '<span class="pill navy">관리자</span>' : ''}</span><span class="s">${esc(m.church)}교회 · ${esc(m.type || '')}</span></span><span class="chev">${ic('chev', 18)}</span></button>`).join('')}</div>`;
+      $app.innerHTML = frame({title: '관리자', sub: C.appName, back: true, tab: 'home', body}); bindCommon();
+      $app.querySelectorAll('[data-ok]').forEach(b => b.onclick = async () => { await S.setMemberStatus(b.dataset.ok, 'approved'); toast('승인했습니다'); viewAdmin('members'); });
+      $app.querySelectorAll('[data-no]').forEach(b => b.onclick = async () => { if (await confirmBox('가입 신청을 반려할까요?', '반려')) { await S.setMemberStatus(b.dataset.no, 'rejected'); viewAdmin('members'); } });
+      $app.querySelectorAll('[data-m]').forEach(b => b.onclick = () => memberSheet(ok.find(m => m.id === b.dataset.m), admins));
+      return;
+    }
+    if (sub === 'notice') {
+      body += `<form id="f">
+        <div class="field"><label>제목<em>*</em></label><input class="input" name="title" required maxlength="60"><div class="hint">알림에 그대로 뜹니다. 30자 안쪽이 보기 좋습니다.</div></div>
+        <div class="field"><label>내용<em>*</em></label><textarea class="input" name="body" required style="min-height:160px"></textarea></div>
+        <div class="field"><label>첨부 자료 주소 (선택)</label><input class="input" name="link" type="url" placeholder="구글 드라이브 링크 등"></div>
+        <label class="check"><input type="checkbox" name="pinned"><span>필독 공지로 맨 위에 고정</span></label>
+        <label class="check"><input type="checkbox" name="urgent"><span>긴급 공지 (알림에 [긴급] 표시)</span></label>
+        <button class="btn" type="submit">등록하고 전체 회원에게 알리기</button></form>`;
+    }
+    if (sub === 'event') {
+      const evs = (await S.listEvents()).filter(e => e.date >= todayStr);
+      body += `<form id="f">
+        <div class="field"><label>모임 이름<em>*</em></label><input class="input" name="title" required placeholder="예) 1월 월례회"></div>
+        <div class="two"><div class="field"><label>날짜<em>*</em></label><input class="input" type="date" name="date" required value="${todayStr}"></div>
+        <div class="field"><label>시간</label><input class="input" type="time" name="time" value="11:00"></div></div>
+        <div class="field"><label>장소</label><input class="input" name="place" placeholder="예) 마석교회"></div>
+        <label class="check"><input type="checkbox" name="important"><span>중요 모임으로 표시</span></label>
+        <button class="btn" type="submit">일정 등록하고 알리기</button></form>
+        <h2 class="sec">앞으로의 일정</h2>
+        <div class="list">${evs.map(e => `<div class="row" style="cursor:default"><span class="grow"><span class="t">${esc(e.title)}</span><span class="s">${kdate(e.date)} ${esc(e.time || '')} ${esc(e.place || '')}</span></span><button class="btn danger sm" data-delev="${e.id}">삭제</button></div>`).join('') || '<div class="empty">등록된 일정이 없습니다</div>'}</div>`;
+    }
+    if (sub === 'files') {
+      const fl = await S.listFiles();
+      body += `<form id="f">
+        <div class="field"><label>자료 이름<em>*</em></label><input class="input" name="title" required placeholder="예) 2026년 12월 월례회 회의록"></div>
+        <div class="field"><label>링크 주소<em>*</em></label><input class="input" name="url" type="url" required placeholder="https://drive.google.com/..."><div class="hint">구글 드라이브에서 [공유 › 링크가 있는 모든 사용자]로 바꾼 뒤 링크를 복사해 붙여 넣으세요.</div></div>
+        <div class="field"><label>설명 (선택)</label><input class="input" name="memo"></div>
+        <button class="btn" type="submit">자료 등록</button></form>
+        <h2 class="sec">등록된 자료</h2>
+        <div class="list">${fl.map(x => `<div class="row" style="cursor:default"><span class="grow"><span class="t">${esc(x.title)}</span><span class="s">${kdate(x.createdAt)}</span></span><button class="btn danger sm" data-delf="${x.id}">삭제</button></div>`).join('') || '<div class="empty">없습니다</div>'}</div>`;
+    }
+    $app.innerHTML = frame({title: '관리자', sub: C.appName, back: true, tab: 'home', body}); bindCommon();
+    const f = $app.querySelector('#f');
+    if (sub === 'notice') f.onsubmit = async e => {
+      e.preventDefault();
+      await S.addNotice({title: f.title.value.trim(), body: f.body.value.trim(), link: safeUrl(f.link.value.trim()), pinned: f.pinned.checked, urgent: f.urgent.checked});
+      toast('공지를 등록하고 알림을 보냈습니다'); go('#notices');
+    };
+    if (sub === 'event') {
+      f.onsubmit = async e => { e.preventDefault(); await S.addEvent({title: f.title.value.trim(), date: f.date.value, time: f.time.value, place: f.place.value.trim(), important: f.important.checked}); toast('일정을 등록했습니다'); viewAdmin('event'); };
+      $app.querySelectorAll('[data-delev]').forEach(b => b.onclick = async () => { if (await confirmBox('이 일정을 삭제할까요? 참석 표시도 함께 지워집니다.', '삭제')) { await S.deleteEvent(b.dataset.delev); viewAdmin('event'); } });
+    }
+    if (sub === 'files') {
+      f.onsubmit = async e => { e.preventDefault(); const u = safeUrl(f.url.value.trim()); if (!u) return toast('https:// 로 시작하는 주소를 넣어 주세요'); await S.addFile({title: f.title.value.trim(), url: u, memo: f.memo.value.trim()}); toast('등록했습니다'); viewAdmin('files'); };
+      $app.querySelectorAll('[data-delf]').forEach(b => b.onclick = async () => { if (await confirmBox('이 자료를 목록에서 뺄까요? (드라이브 파일은 그대로 있습니다)', '삭제')) { await S.deleteFile(b.dataset.delf); viewAdmin('files'); } });
+    }
+  }
+  /* 회원 한 분 관리: 직책 · 관리자 지정/해제 · 교회 변경 · 명부에서 내보내기 */
+  function memberSheet(m, adminCount) {
+    const self = m.id === me.id, owner = (m.email || '').toLowerCase() === C.ownerEmail.toLowerCase() || (S.mode === 'demo' && m.id === 'm01');
+    sheet(`${m.name} 장로`, `
+      <div class="small muted" style="margin:-6px 0 14px">${esc(m.church)}교회 · ${esc(m.type || '')} · ${esc(m.phone || '')}</div>
+      <div class="field"><label>장로회 직책</label><select class="input" id="office"><option value="">(없음)</option>${C.offices.map(o => `<option ${o === m.office ? 'selected' : ''}>${o}</option>`).join('')}</select></div>
+      <div class="field"><label>소속 교회</label><select class="input" id="church">${CH.map(c => `<option ${c[0] === m.church ? 'selected' : ''}>${esc(c[0])}</option>`).join('')}${CH.some(c => c[0] === m.church) ? '' : `<option selected>${esc(m.church)}</option>`}</select></div>
+      <button class="btn" data-save>저장</button>
+      <div style="border-top:1px solid var(--line);margin:18px 0 12px"></div>
+      <b class="small">관리자 권한</b>
+      <p class="small muted" style="margin:4px 0 10px">관리자는 가입 승인, 공지·일정·자료 등록, 다른 분의 글 삭제, 관리자 지정을 할 수 있습니다.</p>
+      ${m.admin
+        ? (owner ? '<div class="note">앱을 만든 첫 관리자는 해제할 수 없습니다.</div>' : `<button class="btn line" data-adm="0">관리자에서 해제</button>`)
+        : `<button class="btn soft" data-adm="1">${ic('shield', 20)} 관리자로 지정</button>`}
+      ${!self && !owner ? `<div class="btns"><button class="btn danger sm" data-kick>명부에서 내보내기</button></div>` : ''}`,
+      (el, close) => {
+        el.querySelector('[data-save]').onclick = async () => { await S.setMember(m.id, {office: el.querySelector('#office').value, church: el.querySelector('#church').value}); close(); toast('저장했습니다'); viewAdmin('members'); };
+        const ad = el.querySelector('[data-adm]');
+        if (ad) ad.onclick = async () => {
+          const on = ad.dataset.adm === '1';
+          if (!on && adminCount <= 1) return toast('관리자가 한 명은 있어야 합니다');
+          if (!(await confirmBox(on ? `${m.name} 장로님을 관리자로 지정할까요?` : `${m.name} 장로님의 관리자 권한을 해제할까요?`, on ? '지정' : '해제'))) return;
+          await S.setMember(m.id, {admin: on}); close(); toast(on ? '관리자로 지정했습니다' : '관리자에서 해제했습니다');
+          if (self && !on) { me = await S.refreshMe(); go('#home'); } else viewAdmin('members');
+        };
+        const k = el.querySelector('[data-kick]');
+        if (k) k.onclick = async () => { if (await confirmBox(`${m.name} 장로님을 명부에서 내보낼까요?\n다시 쓰시려면 가입 신청부터 해야 합니다.`, '내보내기')) { await S.removeMember(m.id); close(); toast('내보냈습니다'); viewAdmin('members'); } };
+      });
+  }
+
+  /* ---------- 길잡이 ---------- */
+  async function route() {
+    window.scrollTo(0, 0);
+    document.querySelectorAll('.sheet-bg').forEach(x => x.remove());
+    if (!me) me = await S.currentUser();
+    if (!me) return (S.mode === 'live' && S.isSignedIn()) ? viewSignup() : viewWelcome();
+    if (me.status !== 'approved') return viewPending();
+    const [page, arg] = location.hash.replace(/^#/, '').split('/');
+    await refreshBadges();
+    switch (page) {
+      case 'notices': return viewNotices();
+      case 'notice': return viewNotice(arg);
+      case 'board': return viewBoard();
+      case 'post': return viewPost(arg);
+      case 'write': return viewWrite(arg);
+      case 'calendar': return viewCalendar();
+      case 'members': return viewMembers();
+      case 'files': return viewFiles();
+      case 'churches': return viewChurches();
+      case 'more': return viewMore();
+      case 'alerts': return viewAlerts();
+      case 'admin': return viewAdmin(arg);
+      default: return viewHome();
+    }
+  }
+
+  window.addEventListener('hashchange', route);
+  applyFs();
+  S.init().then(route).catch(err => {
+    $app.innerHTML = `<div class="welcome"><h1>연결할 수 없습니다</h1><p class="sub">인터넷 연결을 확인한 뒤 다시 열어 주세요.</p><div class="card small muted">${esc(err.message || err)}</div></div>`;
+  });
+  if ('serviceWorker' in navigator && location.protocol === 'https:' && /github\.io$/.test(location.hostname)) navigator.serviceWorker.register('sw.js').catch(() => {});
+})();
