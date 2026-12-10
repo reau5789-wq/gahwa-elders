@@ -530,10 +530,31 @@
   async function viewFiles() {
     const files = await S.listFiles();
     $app.innerHTML = frame({title: '자료실', sub: '회칙 · 회의록 · 회비', back: true, tab: 'more', body: `
-      <div class="list">${files.map(f => `<a class="row" href="${esc(safeUrl(f.url) || '#')}" target="_blank" rel="noopener"><span class="datebox">${ic('folder', 22)}</span><span class="grow"><span class="t">${esc(f.title)}</span><span class="s">${esc(f.memo || '')}${f.memo ? ' · ' : ''}${kdate(f.createdAt)}</span></span><span class="chev">${ic('ext', 18)}</span></a>`).join('') || '<div class="empty">등록된 자료가 없습니다</div>'}</div>
-      <div class="note">자료 파일(한글·PDF·엑셀)은 구글 드라이브 등에 두고, 여기서는 바로 열 수 있게 연결해 둡니다.</div>`,
+      <div class="list">${files.map(f => {
+        const textOnly = f.body && !safeUrl(f.url);
+        return textOnly
+          ? `<a class="row" href="#file/${f.id}"><span class="datebox">${ic('news', 22)}</span><span class="grow"><span class="t">${esc(f.title)}</span><span class="s">${esc(f.memo || '')}${f.memo ? ' · ' : ''}${kdate(f.createdAt)}</span></span><span class="chev">${ic('chev', 18)}</span></a>`
+          : f.body
+          ? `<a class="row" href="#file/${f.id}"><span class="datebox">${ic('folder', 22)}</span><span class="grow"><span class="t">${esc(f.title)}</span><span class="s">글 + 링크 · ${kdate(f.createdAt)}</span></span><span class="chev">${ic('chev', 18)}</span></a>`
+          : `<a class="row" href="${esc(safeUrl(f.url) || '#')}" target="_blank" rel="noopener"><span class="datebox">${ic('folder', 22)}</span><span class="grow"><span class="t">${esc(f.title)}</span><span class="s">${esc(f.memo || '')}${f.memo ? ' · ' : ''}${kdate(f.createdAt)}</span></span><span class="chev">${ic('ext', 18)}</span></a>`;
+      }).join('') || '<div class="empty">등록된 자료가 없습니다</div>'}</div>
+      <div class="note">자료 파일(한글·PDF·엑셀)은 구글 드라이브 등에 두고 링크로 연결합니다. 회칙·연락처 안내처럼 글로 된 자료는 바로 적어서 올릴 수도 있습니다.</div>`,
       fab: me.admin ? `<button class="btn fab" data-go="#admin/files">${ic('plus', 22)} 자료 등록</button>` : ''});
     bindCommon();
+  }
+  async function viewFile(id) {
+    const f = (await S.listFiles()).find(x => x.id === id); if (!f) return go('#files');
+    const u = safeUrl(f.url);
+    $app.innerHTML = frame({title: '자료실', back: true, tab: 'more', body: `
+      <div class="card article">
+        <h3>${esc(f.title)}</h3>
+        <div class="meta">${kdate(f.createdAt)}${f.memo ? ' · ' + esc(f.memo) : ''}</div>
+        <div class="body">${esc(f.body || '')}</div>
+        ${u ? `<div class="btns"><a class="btn soft" href="${esc(u)}" target="_blank" rel="noopener">${ic('ext', 18)} 링크 자료 열기</a></div>` : ''}
+      </div>
+      <div class="btns"><button class="btn line" data-share>${ic('share', 18)} 카카오톡 등으로 보내기</button></div>`});
+    bindCommon();
+    $app.querySelector('[data-share]').onclick = () => shareText(f.title, `[${C.appName} 자료실] ${f.title}\n\n${f.body || ''}${u ? '\n' + u : ''}`);
   }
   function viewChurches() {
     $app.innerHTML = frame({title: '가화시찰 교회', sub: `${CH.length}개 교회`, back: true, tab: 'more', body: `
@@ -649,11 +670,12 @@
       const fl = await S.listFiles();
       body += `<form id="f">
         <div class="field"><label>자료 이름<em>*</em></label><input class="input" name="title" required placeholder="예) 2026년 12월 월례회 회의록"></div>
-        <div class="field"><label>링크 주소<em>*</em></label><input class="input" name="url" type="url" required placeholder="https://drive.google.com/..."><div class="hint">구글 드라이브에서 [공유 › 링크가 있는 모든 사용자]로 바꾼 뒤 링크를 복사해 붙여 넣으세요.</div></div>
+        <div class="field"><label>링크 주소</label><input class="input" name="url" type="url" placeholder="https://drive.google.com/..."><div class="hint">구글 드라이브에서 [공유 › 링크가 있는 모든 사용자]로 바꾼 뒤 링크를 복사해 붙여 넣으세요.</div></div>
+        <div class="field"><label>내용 (글로 등록)</label><textarea class="input" name="body" style="min-height:160px" placeholder="회칙, 회비 안내, 연락처 등 글로 된 자료를 바로 적어 주세요"></textarea><div class="hint">링크와 내용 중 하나만 있어도 되고, 둘 다 넣어도 됩니다.</div></div>
         <div class="field"><label>설명 (선택)</label><input class="input" name="memo"></div>
         <button class="btn" type="submit">자료 등록</button></form>
         <h2 class="sec">등록된 자료</h2>
-        <div class="list">${fl.map(x => `<div class="row" style="cursor:default"><span class="grow"><span class="t">${esc(x.title)}</span><span class="s">${kdate(x.createdAt)}</span></span><button class="btn danger sm" data-delf="${x.id}">삭제</button></div>`).join('') || '<div class="empty">없습니다</div>'}</div>`;
+        <div class="list">${fl.map(x => `<div class="row" style="cursor:default"><span class="grow"><span class="t">${esc(x.title)}</span><span class="s">${x.body ? '글' : '링크'}${x.body && safeUrl(x.url) ? '+링크' : ''} · ${kdate(x.createdAt)}</span></span><button class="btn danger sm" data-delf="${x.id}">삭제</button></div>`).join('') || '<div class="empty">없습니다</div>'}</div>`;
     }
     $app.innerHTML = frame({title: '관리자', sub: C.appName, back: true, tab: 'home', body}); bindCommon();
     const f = $app.querySelector('#f');
@@ -667,7 +689,13 @@
       $app.querySelectorAll('[data-delev]').forEach(b => b.onclick = async () => { if (await confirmBox('이 일정을 삭제할까요? 참석 표시도 함께 지워집니다.', '삭제')) { await S.deleteEvent(b.dataset.delev); viewAdmin('event'); } });
     }
     if (sub === 'files') {
-      f.onsubmit = async e => { e.preventDefault(); const u = safeUrl(f.url.value.trim()); if (!u) return toast('https:// 로 시작하는 주소를 넣어 주세요'); await S.addFile({title: f.title.value.trim(), url: u, memo: f.memo.value.trim()}); toast('등록했습니다'); viewAdmin('files'); };
+      f.onsubmit = async e => {
+        e.preventDefault();
+        const raw = f.url.value.trim(), u = safeUrl(raw), body = f.body.value.trim();
+        if (raw && !u) return toast('링크는 https:// 로 시작하는 주소를 넣어 주세요');
+        if (!u && !body) return toast('링크 주소나 내용 중 하나는 넣어 주세요');
+        await S.addFile({title: f.title.value.trim(), url: u, body, memo: f.memo.value.trim()}); toast('등록했습니다'); viewAdmin('files');
+      };
       $app.querySelectorAll('[data-delf]').forEach(b => b.onclick = async () => { if (await confirmBox('이 자료를 목록에서 뺄까요? (드라이브 파일은 그대로 있습니다)', '삭제')) { await S.deleteFile(b.dataset.delf); viewAdmin('files'); } });
     }
   }
@@ -720,6 +748,7 @@
       case 'calendar': return viewCalendar();
       case 'members': return viewMembers();
       case 'files': return viewFiles();
+      case 'file': return viewFile(arg);
       case 'churches': return viewChurches();
       case 'more': return viewMore();
       case 'alerts': return viewAlerts();

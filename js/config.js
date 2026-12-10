@@ -4,7 +4,7 @@
 window.APP_CONFIG = {
   appName: '가화시찰장로회',
   fullName: '서울동북노회 가화시찰 장로회',
-  version: '1.0.1',
+  version: '1.0.2',
   copyright: 'ⓒ2026 Barista of Soul, All Rights Reserved.',
 
   /* 'demo' = 이 휴대폰(브라우저) 안에서만 저장되는 체험 모드
