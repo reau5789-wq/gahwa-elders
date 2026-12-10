@@ -57,6 +57,7 @@
     plus: '<path d="M12 5v14M5 12h14"/>',
     ext: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
     share: '<circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="m8.2 10.8 7.6-4.4M8.2 13.2l7.6 4.4"/>',
+    play: '<circle cx="12" cy="12" r="10" fill="#e0322b" stroke="none"/><path d="M10 8.2v7.6L16.2 12z" fill="#fff" stroke="none"/>',
     logout: '<path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="M10 16l-4-4 4-4M6 12h10"/>'
   };
   const ic = (n, s = 22, w = 1.8) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[n]}</svg>`;
@@ -287,7 +288,7 @@
         <button data-go="#write"><span class="ic">${ic('pen')}</span><b>글쓰기</b><span>나눔·기도제목·경조사</span></button>
         <button data-go="#members"><span class="ic">${ic('people')}</span><b>회원 명부</b><span>전화·문자 바로 하기</span></button>
         <button data-go="#files"><span class="ic gold">${ic('folder')}</span><b>자료실</b><span>회칙·회의록·회비</span></button>
-        <button data-go="#churches"><span class="ic gold">${ic('church')}</span><b>시찰 교회</b><span>${CH.length}개 교회 · 길찾기</span></button>
+        <button data-go="#churches"><span class="ic gold">${ic('church')}</span><b>소속교회</b><span>${CH.length}개 교회 · 길찾기</span></button>
       </div>
       <h2 class="sec">공지 <a href="#notices">전체 보기</a></h2>
       <div class="list">${notices.slice(0, 3).map(n => noticeRow(n, read)).join('') || '<div class="empty">공지가 없습니다</div>'}</div>
@@ -609,7 +610,7 @@
     $app.querySelector('[data-share]').onclick = () => shareText(f.title, `[${C.appName} 자료실] ${f.title}\n\n${f.body || ''}${u ? '\n' + u : ''}`);
   }
   function viewChurches() {
-    $app.innerHTML = frame({title: '가화시찰 교회', sub: `${CH.length}개 교회`, back: true, tab: 'more', body: `
+    $app.innerHTML = frame({title: '가화시찰 소속교회', sub: `${CH.length}개 교회`, back: true, tab: 'more', body: `
       <div class="search">${ic('search', 20)}<input class="input" id="q" type="search" placeholder="교회 이름·지역으로 찾기"></div>
       <div id="cl"></div>`});
     bindCommon();
@@ -618,6 +619,61 @@
       <div class="acts">${c[3] ? `<a href="${telHref(c[3])}">${ic('phone', 16)} 전화</a>` : ''}<a href="${mapHref(c[2])}" target="_blank" rel="noopener">${ic('map', 16)} 길찾기</a></div></div>`).join('') || '<div class="empty">찾는 교회가 없습니다</div>';
     draw('');
     $app.querySelector('#q').oninput = e => draw(e.target.value.trim());
+  }
+
+  /* ---------- 유튜브 설교 ---------- */
+  /* 채널 주소나 채널 ID에서 'UC…' 채널 ID를 찾아냅니다. @이름 주소만 있으면 채널 열기만 됩니다 */
+  function parseYt(input) {
+    const t = String(input || '').trim();
+    const m = t.match(/(UC[A-Za-z0-9_-]{22})/);
+    const channelId = m ? m[1] : '';
+    let url = safeUrl(t) && /youtube\.com|youtu\.be/i.test(t) ? t : '';
+    if (!url && channelId) url = 'https://www.youtube.com/channel/' + channelId;
+    if (!url && /^@[\w.-]+$/.test(t)) url = 'https://www.youtube.com/' + t;
+    return {channelId, url};
+  }
+  async function viewYoutube() {
+    const list = (await S.listYoutube()).sort((a, b) => a.church.localeCompare(b.church, 'ko'));
+    const pastor = name => { const c = CH.find(x => x[0] === name); return c && c[1] ? `담임 ${c[1]} 목사` : ''; };
+    $app.innerHTML = frame({title: '유튜브 설교', sub: '가화시찰 목사님들의 설교 말씀', back: true, tab: 'more', body: `
+      ${list.map(y => `<div class="ytcard">
+        <div class="yth"><span class="ytico">${ic('play', 34)}</span><span class="grow"><b>${esc(y.church)}교회</b><span class="s">${esc([pastor(y.church), y.memo].filter(Boolean).join(' · '))}</span></span></div>
+        ${y.channelId
+          ? `<button class="ytv" data-play="${esc(y.channelId)}"><span class="ytbig">${ic('play', 64)}</span><span>최신 설교 영상 보기</span></button>`
+          : `<div class="ytv none"><span class="small">이 채널은 앱 안에서 바로 보기가 준비되지 않았습니다.<br>아래 [유튜브에서 열기]를 눌러 주세요.</span></div>`}
+        <div class="btns" style="margin-top:10px">${y.url ? `<a class="btn line sm" href="${esc(y.url)}" target="_blank" rel="noopener">유튜브에서 열기</a>` : ''}${me.admin ? `<button class="btn soft sm" data-edy="${y.id}">수정</button><button class="btn danger sm" data-dely="${y.id}">삭제</button>` : ''}</div>
+      </div>`).join('') || `<div class="list"><div class="empty">아직 등록된 교회 채널이 없습니다.${me.admin ? '<br>아래 [채널 등록]을 눌러 추가해 주세요.' : ''}</div></div>`}
+      <p class="hint" style="margin:12px 2px 0">영상을 누르면 그 교회 채널에 가장 최근에 올라온 영상부터 재생됩니다. 와이파이에서 보시면 데이터 걱정이 없습니다.</p>`,
+      fab: me.admin ? `<button class="btn fab" data-addy>${ic('plus', 22)} 채널 등록</button>` : ''});
+    bindCommon();
+    $app.querySelectorAll('[data-play]').forEach(b => b.onclick = () => {
+      $app.querySelectorAll('.ytframe').forEach(f => { const btn = f._btn; f.replaceWith(btn); });
+      const wrap = document.createElement('div'); wrap.className = 'ytframe'; wrap._btn = b;
+      const list = 'UU' + b.dataset.play.slice(2);
+      wrap.innerHTML = `<iframe src="https://www.youtube-nocookie.com/embed/videoseries?list=${encodeURIComponent(list)}&autoplay=1&rel=0" title="최신 설교 영상" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen loading="lazy"></iframe>`;
+      b.replaceWith(wrap);
+    });
+    const ay = $app.querySelector('[data-addy]'); if (ay) ay.onclick = () => ytSheet(null);
+    $app.querySelectorAll('[data-edy]').forEach(b => b.onclick = () => ytSheet(list.find(x => x.id === b.dataset.edy)));
+    $app.querySelectorAll('[data-dely]').forEach(b => b.onclick = async () => { if (await confirmBox('이 교회 채널을 목록에서 뺄까요?', '삭제')) { await S.deleteYoutube(b.dataset.dely); toast('삭제했습니다'); viewYoutube(); } });
+  }
+  function ytSheet(y) {
+    sheet(y ? '채널 수정' : '유튜브 채널 등록', `<form id="yf">
+      <div class="field"><label>교회<em>*</em></label><select class="input" name="church" required>${CH.map(c => `<option ${y && y.church === c[0] ? 'selected' : ''}>${esc(c[0])}</option>`).join('')}</select></div>
+      <div class="field"><label>유튜브 채널 주소 또는 채널 ID<em>*</em></label><input class="input" name="ch" required value="${esc(y ? (y.channelId || y.url) : '')}" placeholder="https://www.youtube.com/channel/UC…">
+        <div class="hint">앱 안에서 최신 영상을 바로 보려면 <b>UC로 시작하는 채널 ID</b>가 들어간 주소가 필요합니다.<br>PC 유튜브에서 그 교회 채널 › 채널 소개(더보기) › <b>채널 공유 › 채널 ID 복사</b>로 얻을 수 있습니다. @이름 주소만 넣으면 '유튜브에서 열기'만 됩니다.</div></div>
+      <div class="field"><label>설명 (선택)</label><input class="input" name="memo" value="${esc(y ? y.memo || '' : '')}" placeholder="예) 주일 2부 예배 실황"></div>
+      <button class="btn" type="submit">${y ? '수정 완료' : '등록'}</button></form>`, (el, close) => {
+      const f = el.querySelector('#yf');
+      f.onsubmit = async e => {
+        e.preventDefault();
+        const p = parseYt(f.ch.value);
+        if (!p.channelId && !p.url) return toast('유튜브 채널 주소(https://…)나 UC로 시작하는 채널 ID를 넣어 주세요');
+        const data = {church: f.church.value, channelId: p.channelId, url: p.url, memo: f.memo.value.trim()};
+        if (y) await S.updateYoutube(y.id, data); else await S.addYoutube(data);
+        close(); toast(p.channelId ? '등록했습니다' : '등록했습니다 (채널 ID가 없어 유튜브에서 열기만 됩니다)'); viewYoutube();
+      };
+    });
   }
 
   /* ---------- 더보기 · 알림 ---------- */
@@ -629,7 +685,8 @@
         <div class="btns"><button class="btn line sm" data-myedit>내 정보 고치기</button></div></div>
       <div class="list" style="margin-top:12px">
         <a class="row" href="#files"><span class="grow"><span class="t">자료실</span><span class="s">회칙·회의록·회비 내역</span></span><span class="chev">${ic('chev', 18)}</span></a>
-        <a class="row" href="#churches"><span class="grow"><span class="t">가화시찰 교회</span><span class="s">${CH.length}개 교회 · 전화·길찾기</span></span><span class="chev">${ic('chev', 18)}</span></a>
+        <a class="row" href="#churches"><span class="grow"><span class="t">가화시찰 소속교회</span><span class="s">${CH.length}개 교회 · 전화·길찾기</span></span><span class="chev">${ic('chev', 18)}</span></a>
+        <a class="row" href="#youtube"><span class="ytico">${ic('play', 30)}</span><span class="grow"><span class="t">유튜브 설교</span><span class="s">가화시찰 목사님들의 설교 말씀</span></span><span class="chev">${ic('chev', 18)}</span></a>
         <button class="row" data-invite><span class="grow"><span class="t">앱 설치 안내 공유</span><span class="s">다른 장로님께 설치 방법 보내기</span></span><span class="chev">${ic('share', 18)}</span></button>
         ${me.admin ? `<a class="row" href="#admin"><span class="grow"><span class="t">관리자 화면</span><span class="s">가입 승인 · 관리자 지정 · 등록</span></span><span class="chev">${ic('chev', 18)}</span></a>` : ''}
       </div>
@@ -881,6 +938,7 @@ ${(d.events || []).slice().sort((a, b) => a.date.localeCompare(b.date)).map(e =>
       case 'files': return viewFiles();
       case 'file': return viewFile(arg);
       case 'churches': return viewChurches();
+      case 'youtube': return viewYoutube();
       case 'more': return viewMore();
       case 'alerts': return viewAlerts();
       case 'admin': return viewAdmin(arg);

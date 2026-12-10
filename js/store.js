@@ -65,6 +65,7 @@
           {id: 'f1', title: '장로회 회칙 (예시)', url: 'https://drive.google.com/', memo: '구글 드라이브에 올린 파일 링크를 연결합니다', createdAt: d(-10)},
           {id: 'f2', title: '2026년 회의록 모음 (예시)', url: 'https://drive.google.com/', memo: '', createdAt: d(-5)}
         ],
+        youtube: [],
         notifications: [],
         read: []
       };
@@ -147,6 +148,11 @@
 
       /* 자료실 */
       async listFiles() { return db.files.slice().sort(byNew); },
+      /* 유튜브 설교 채널 */
+      async listYoutube() { return (db.youtube = db.youtube || []).slice(); },
+      async addYoutube(y) { (db.youtube = db.youtube || []).push({...y, id: newId(), createdAt: nowIso()}); save(); },
+      async updateYoutube(id, patch) { const y = (db.youtube || []).find(x => x.id === id); if (y) Object.assign(y, patch); save(); },
+      async deleteYoutube(id) { db.youtube = (db.youtube || []).filter(x => x.id !== id); save(); },
       async addFile(f) { db.files.unshift({...f, id: newId(), createdAt: nowIso()}); save(); },
       async updateFile(id, patch) { const f = db.files.find(x => x.id === id); if (f) Object.assign(f, patch, {updatedAt: nowIso()}); save(); },
       async deleteFile(id) { db.files = db.files.filter(f => f.id !== id); save(); },
@@ -161,7 +167,7 @@
       async exportAll(withPhotos) {
         const photos = {};
         if (withPhotos) db.posts.forEach(p => { for (let i = 0; i < (p.photoCount || 0); i++) { const k = p.id + '_' + i; if (db.photos[k]) photos[k] = db.photos[k]; } });
-        return {members: db.members, notices: db.notices, posts: db.posts, comments: db.comments, events: db.events, files: db.files, photos};
+        return {members: db.members, notices: db.notices, posts: db.posts, comments: db.comments, events: db.events, files: db.files, youtube: db.youtube || [], photos};
       },
       async readIds() { return db.read; },
       async markRead(id) { if (!db.read.includes(id)) { db.read.push(id); save(); } }
@@ -287,6 +293,10 @@
       async setAttend(id, v) { await col('events').doc(id).update({['attend.' + me.id]: v ? v : FV().delete()}); },
 
       async listFiles() { return list(col('files').orderBy('createdAt', 'desc')); },
+      async listYoutube() { return list(col('youtube')); },
+      async addYoutube(y) { await col('youtube').add({...y, createdAt: nowIso()}); },
+      async updateYoutube(id, patch) { await col('youtube').doc(id).update(patch); },
+      async deleteYoutube(id) { await col('youtube').doc(id).delete(); },
       async addFile(f) { await col('files').add({...f, createdAt: nowIso()}); },
       async updateFile(id, patch) { await col('files').doc(id).update({...patch, updatedAt: nowIso()}); },
       async deleteFile(id) { await col('files').doc(id).delete(); },
@@ -304,7 +314,7 @@
         await Promise.all(rows.filter(n => !n.read).map(n => col('notifications').doc(n.id).update({readBy: FV().arrayUnion(me.id)}).catch(() => {})));
       },
       async exportAll(withPhotos) {
-        const names = ['members', 'notices', 'posts', 'comments', 'events', 'files'];
+        const names = ['members', 'notices', 'posts', 'comments', 'events', 'files', 'youtube'];
         const out = {};
         for (const n of names) out[n] = await list(col(n));
         out.photos = {};

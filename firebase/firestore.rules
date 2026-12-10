@@ -30,6 +30,7 @@ service cloud.firestore {
 
       match /notices/{id} { allow read: if isMember(); allow write: if isAdmin(); }
       match /files/{id}   { allow read: if isMember(); allow write: if isAdmin(); }
+      match /youtube/{id} { allow read: if isMember(); allow write: if isAdmin(); }  // 유튜브 설교 채널
 
       match /events/{id} {
         allow read: if isMember();
