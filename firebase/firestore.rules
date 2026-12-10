@@ -1,10 +1,5 @@
 rules_version = '2';
 // 가화시찰장로회 Firestore 보안 규칙
-// 경로: orgs/{모임ID}/{members|notices|posts|photos|comments|events|files|notifications}/{문서}
-// - 첫 관리자: OWNER 이메일(구글 로그인, 이메일 확인됨)로 가입하면 바로 승인된 관리자로 만들 수 있음
-// - 그 밖의 가입: 본인 문서만, status='pending', admin=false 로만 생성
-// - 승인된 회원: 공지·일정·명부·자료 읽기, 게시글·사진·댓글 쓰기(본인 것만 고치기·지우기), 일정에 본인 참석 표시
-// - 관리자(admin=true): 승인, 관리자 지정/해제, 직책, 공지·일정·자료 등록, 모든 글 삭제
 service cloud.firestore {
   match /databases/{database}/documents {
     match /orgs/{oid} {
@@ -22,7 +17,6 @@ service cloud.firestore {
         allow create: if signedIn() && request.auth.uid == uid && (
                           (request.resource.data.status == 'pending' && request.resource.data.admin == false)
                        || (isOwner() && request.resource.data.status == 'approved' && request.resource.data.admin == true));
-        // 본인은 성함·구분·휴대폰만 고칠 수 있고, 승인·관리자·직책·교회는 관리자가 바꿉니다
         allow update: if isAdmin()
                       || (signedIn() && request.auth.uid == uid && onlyChanged(['name', 'type', 'phone']));
         allow delete: if isAdmin() || (signedIn() && request.auth.uid == uid);
@@ -30,12 +24,11 @@ service cloud.firestore {
 
       match /notices/{id} { allow read: if isMember(); allow write: if isAdmin(); }
       match /files/{id}   { allow read: if isMember(); allow write: if isAdmin(); }
-      match /youtube/{id} { allow read: if isMember(); allow write: if isAdmin(); }  // 유튜브 설교 채널
+      match /youtube/{id} { allow read: if isMember(); allow write: if isAdmin(); }
 
       match /events/{id} {
         allow read: if isMember();
         allow create, delete: if isAdmin();
-        // 회원은 attend 안의 본인 칸만 바꿀 수 있습니다
         allow update: if isAdmin()
                       || (isMember() && onlyChanged(['attend'])
                           && request.resource.data.attend.diff(resource.data.attend).affectedKeys().hasOnly([request.auth.uid]));
@@ -50,7 +43,6 @@ service cloud.firestore {
         allow delete: if isAdmin() || (isMember() && mine());
       }
 
-      // 사진은 글과 따로 저장 (글 목록을 가볍게 하려고). 한 장 700KB 이하
       match /photos/{id} {
         allow read: if isMember();
         allow create: if isMember() && request.resource.data.uid == request.auth.uid && request.resource.data.src.size() < 700000;
@@ -60,7 +52,6 @@ service cloud.firestore {
       match /comments/{id} {
         allow read: if isMember();
         allow create: if isMember() && request.resource.data.uid == request.auth.uid;
-        // 댓글은 쓴 사람만 내용을 고칠 수 있습니다
         allow update: if isMember() && mine() && onlyChanged(['body', 'updatedAt']);
         allow delete: if isAdmin() || (isMember() && mine());
       }
