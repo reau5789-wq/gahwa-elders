@@ -106,6 +106,7 @@
       /* 공지 */
       async listNotices() { return db.notices.slice().sort(noticeSort); },
       async addNotice(n) { const x = {...n, id: newId(), author: me().name, createdAt: nowIso()}; db.notices.unshift(x); notify('*', (n.urgent ? '[긴급] ' : '') + '새 공지', n.title, 'notice/' + x.id); save(); return x; },
+      async updateNotice(id, patch) { const n = db.notices.find(x => x.id === id); if (n) Object.assign(n, patch, {updatedAt: nowIso()}); save(); },
       async deleteNotice(id) { db.notices = db.notices.filter(n => n.id !== id); save(); },
 
       /* 게시판 */
@@ -220,6 +221,7 @@
         await notify('*', (n.urgent ? '[긴급] ' : '') + '새 공지', n.title, 'notice/' + ref.id);
         return {id: ref.id, ...x};
       },
+      async updateNotice(id, patch) { await col('notices').doc(id).update({...patch, updatedAt: nowIso()}); },
       async deleteNotice(id) { await col('notices').doc(id).delete(); },
 
       async listPosts(cat) {

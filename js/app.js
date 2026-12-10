@@ -314,16 +314,39 @@
       <div class="card article">
         ${n.pinned ? '<span class="pill gold">필독</span> ' : ''}${n.urgent ? '<span class="pill bad">긴급</span>' : ''}
         <h3>${esc(n.title)}</h3>
-        <div class="meta">${kdate(n.createdAt)} · ${esc(n.author || '관리자')}</div>
+        <div class="meta">${kdate(n.createdAt)} · ${esc(n.author || '관리자')}${n.updatedAt ? ' · 수정됨' : ''}</div>
         <div class="body">${esc(n.body)}</div>
         ${safeUrl(n.link) ? `<div class="btns"><a class="btn soft" href="${esc(n.link)}" target="_blank" rel="noopener">${ic('ext', 18)} 첨부 자료 열기</a></div>` : ''}
       </div>
       <div class="btns"><button class="btn line" data-share>${ic('share', 18)} 카카오톡 등으로 보내기</button></div>
-      ${me.admin ? `<div class="btns"><button class="btn danger" data-del>이 공지 삭제</button></div>` : ''}`});
+      ${me.admin ? `<div class="btns"><button class="btn soft" data-edit>${ic('pen', 18)} 수정</button><button class="btn danger" data-del>삭제</button></div>` : ''}`});
     bindCommon();
     $app.querySelector('[data-share]').onclick = () => shareText(n.title, `[${C.appName}] ${n.title}\n\n${n.body}`);
+    const ed = $app.querySelector('[data-edit]'); if (ed) ed.onclick = () => go('#noticeedit/' + id);
     const del = $app.querySelector('[data-del]');
     if (del) del.onclick = async () => { if (await confirmBox('이 공지를 삭제할까요?', '삭제')) { await S.deleteNotice(id); toast('삭제했습니다'); go('#notices'); } };
+  }
+
+  async function viewNoticeEdit(id) {
+    if (!me.admin) return go('#notices');
+    const n = (await S.listNotices()).find(x => x.id === id); if (!n) return go('#notices');
+    $app.innerHTML = frame({title: '공지 수정', back: true, tab: 'notices', body: `<form id="f">
+        <div class="field"><label>제목<em>*</em></label><input class="input" name="title" required maxlength="60" value="${esc(n.title)}"></div>
+        <div class="field"><label>내용<em>*</em></label><textarea class="input" name="body" required style="min-height:200px">${esc(n.body)}</textarea></div>
+        <div class="field"><label>첨부 자료 주소 (선택)</label><input class="input" name="link" type="url" value="${esc(n.link || '')}" placeholder="구글 드라이브 링크 등"></div>
+        <label class="check"><input type="checkbox" name="pinned" ${n.pinned ? 'checked' : ''}><span>필독 공지로 맨 위에 고정</span></label>
+        <label class="check"><input type="checkbox" name="urgent" ${n.urgent ? 'checked' : ''}><span>긴급 공지 표시</span></label>
+        <div class="hint" style="margin-bottom:12px">수정해도 회원들에게 알림이 다시 가지는 않습니다.</div>
+        <button class="btn" type="submit">수정 완료</button></form>`});
+    bindCommon();
+    const f = $app.querySelector('#f');
+    f.onsubmit = async e => {
+      e.preventDefault(); const b = f.querySelector('button[type=submit]'); busy(b, true, '저장 중…');
+      try {
+        await S.updateNotice(id, {title: f.title.value.trim(), body: f.body.value.trim(), link: safeUrl(f.link.value.trim()), pinned: f.pinned.checked, urgent: f.urgent.checked});
+        toast('공지를 수정했습니다'); location.replace('#notice/' + id);
+      } catch (err) { console.error(err); toast('저장하지 못했습니다'); busy(b, false); }
+    };
   }
 
   /* ---------- 게시판 ---------- */
@@ -690,6 +713,7 @@
     switch (page) {
       case 'notices': return viewNotices();
       case 'notice': return viewNotice(arg);
+      case 'noticeedit': return viewNoticeEdit(arg);
       case 'board': return viewBoard();
       case 'post': return viewPost(arg);
       case 'write': return viewWrite(arg);
