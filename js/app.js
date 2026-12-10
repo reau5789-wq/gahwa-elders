@@ -422,8 +422,14 @@
     const f = $app.querySelector('#f');
     let cat = old ? old.cat : (boardTab || 'share');
     const setCat = () => f.querySelectorAll('[data-cat]').forEach(b => b.classList.toggle('on', b.dataset.cat === cat));
-    f.querySelectorAll('[data-cat]').forEach(b => b.onclick = () => { cat = b.dataset.cat; setCat(); if (cat === 'family' && !f.body.value) f.body.value = '· 내용:\n· 일시:\n· 장소:\n· 연락처:'; });
-    setCat();
+    /* 경조사 양식: 경조사로 들어오거나 경조사를 고르면 내용 칸에 넣고, 다른 분류로 바꾸면 손대지 않은 양식은 지웁니다 */
+    const TPL = '· 내용:\n· 일시:\n· 장소:\n· 연락처:';
+    const applyTpl = () => {
+      if (cat === 'family' && !f.body.value.trim()) f.body.value = TPL;
+      else if (cat !== 'family' && f.body.value === TPL) f.body.value = '';
+    };
+    f.querySelectorAll('[data-cat]').forEach(b => b.onclick = () => { cat = b.dataset.cat; setCat(); applyTpl(); });
+    setCat(); if (!old) applyTpl();
     const pf = $app.querySelector('#pf');
     if (pf) {
       $app.querySelector('[data-pick]').onclick = () => pf.click();
