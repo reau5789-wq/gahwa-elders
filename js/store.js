@@ -123,6 +123,11 @@
         for (let i = 0; i < (p ? p.photoCount : 0); i++) delete db.photos[id + '_' + i];
         db.posts = db.posts.filter(x => x.id !== id); db.comments = db.comments.filter(c => c.postId !== id); save();
       },
+      async setPhotos(post, photos) {
+        for (let i = 0; i < 10; i++) delete db.photos[post.id + '_' + i];
+        photos.forEach((src, i) => db.photos[post.id + '_' + i] = src);
+        const p = db.posts.find(x => x.id === post.id); if (p) p.photoCount = photos.length; save();
+      },
       async getPhotos(post) { const a = []; for (let i = 0; i < post.photoCount; i++) if (db.photos[post.id + '_' + i]) a.push(db.photos[post.id + '_' + i]); return a; },
       async listComments(postId) { return db.comments.filter(c => c.postId === postId).sort((a, b) => a.createdAt.localeCompare(b.createdAt)); },
       async addComment(postId, body) {
@@ -130,17 +135,20 @@
         const p = db.posts.find(x => x.id === postId); if (p) { p.commentCount = (p.commentCount || 0) + 1; if (p.uid !== me().id) notify(p.uid, '내 글에 댓글', `${me().name}: ${body.slice(0, 40)}`, 'post/' + postId); }
         save();
       },
+      async updateComment(c, body) { const x = db.comments.find(y => y.id === c.id); if (x) { x.body = body; x.updatedAt = nowIso(); } save(); },
       async deleteComment(c) { db.comments = db.comments.filter(x => x.id !== c.id); const p = db.posts.find(x => x.id === c.postId); if (p) p.commentCount = Math.max(0, (p.commentCount || 1) - 1); save(); },
 
       /* 일정 */
       async listEvents() { return db.events.slice().sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time)); },
       async addEvent(e) { const x = {...e, id: newId(), attend: {}}; db.events.push(x); notify('*', '새 일정', `${e.date} ${e.title}`, 'calendar'); save(); return x; },
+      async updateEvent(id, patch) { const e = db.events.find(x => x.id === id); if (e) Object.assign(e, patch); save(); },
       async deleteEvent(id) { db.events = db.events.filter(e => e.id !== id); save(); },
       async setAttend(id, v) { const e = db.events.find(x => x.id === id); if (!e) return; e.attend = e.attend || {}; if (v) e.attend[me().id] = v; else delete e.attend[me().id]; save(); },
 
       /* 자료실 */
       async listFiles() { return db.files.slice().sort(byNew); },
       async addFile(f) { db.files.unshift({...f, id: newId(), createdAt: nowIso()}); save(); },
+      async updateFile(id, patch) { const f = db.files.find(x => x.id === id); if (f) Object.assign(f, patch, {updatedAt: nowIso()}); save(); },
       async deleteFile(id) { db.files = db.files.filter(f => f.id !== id); save(); },
 
       /* 알림 */
@@ -245,6 +253,12 @@
         await Promise.all(cs.map(c => col('comments').doc(c.id).delete().catch(() => {})));
         await col('posts').doc(id).delete();
       },
+      /* 사진 바꾸기: 예전 사진을 지우고 새로 저장합니다 */
+      async setPhotos(post, photos) {
+        for (let i = 0; i < (post.photoCount || 0); i++) await col('photos').doc(post.id + '_' + i).delete().catch(() => {});
+        for (let i = 0; i < photos.length; i++) await col('photos').doc(post.id + '_' + i).set({uid: me.id, postId: post.id, src: photos[i]});
+        await col('posts').doc(post.id).update({photoCount: photos.length});
+      },
       async getPhotos(post) {
         const out = [];
         for (let i = 0; i < post.photoCount; i++) { const s = await col('photos').doc(post.id + '_' + i).get(); if (s.exists) out.push(s.data().src); }
@@ -257,15 +271,18 @@
         const p = await this.getPost(postId);
         if (p && p.uid !== me.id) await notify(p.uid, '내 글에 댓글', `${me.name}: ${body.slice(0, 40)}`, 'post/' + postId);
       },
+      async updateComment(c, body) { await col('comments').doc(c.id).update({body, updatedAt: nowIso()}); },
       async deleteComment(c) { await col('comments').doc(c.id).delete(); await col('posts').doc(c.postId).update({commentCount: FV().increment(-1)}).catch(() => {}); },
 
       async listEvents() { return list(col('events').orderBy('date')); },
       async addEvent(e) { const x = {...e, attend: {}}; const ref = await col('events').add(x); await notify('*', '새 일정', `${e.date} ${e.title}`, 'calendar'); return {id: ref.id, ...x}; },
+      async updateEvent(id, patch) { await col('events').doc(id).update(patch); },
       async deleteEvent(id) { await col('events').doc(id).delete(); },
       async setAttend(id, v) { await col('events').doc(id).update({['attend.' + me.id]: v ? v : FV().delete()}); },
 
       async listFiles() { return list(col('files').orderBy('createdAt', 'desc')); },
       async addFile(f) { await col('files').add({...f, createdAt: nowIso()}); },
+      async updateFile(id, patch) { await col('files').doc(id).update({...patch, updatedAt: nowIso()}); },
       async deleteFile(id) { await col('files').doc(id).delete(); },
 
       async listNotifications() {

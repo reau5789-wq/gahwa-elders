@@ -374,7 +374,7 @@
       <div class="btns"><button class="btn line sm" data-share>${ic('share', 18)} 보내기</button>${canEdit(p) ? `<button class="btn soft sm" data-edit>수정</button><button class="btn danger sm" data-del>삭제</button>` : ''}</div>
       <h2 class="sec">댓글 ${cmts.length}</h2>
       <div class="card">
-        ${cmts.map(c => `<div class="cmt"><div class="h"><span><b>${esc(c.name)}</b> · ${esc(c.church)} · ${ago(c.createdAt)}</span>${canEdit(c) ? `<button class="linkbtn" data-delc="${c.id}">삭제</button>` : ''}</div><div class="b">${esc(c.body)}</div></div>`).join('') || '<div class="muted small">첫 댓글을 남겨 주세요</div>'}
+        ${cmts.map(c => `<div class="cmt"><div class="h"><span><b>${esc(c.name)}</b> · ${esc(c.church)} · ${ago(c.createdAt)}</span>${canEdit(c) ? `<span>${c.uid === me.id ? `<button class="linkbtn" data-edc="${c.id}">수정</button> · ` : ''}<button class="linkbtn" data-delc="${c.id}">삭제</button></span>` : ''}</div><div class="b">${esc(c.body)}${c.updatedAt ? ' <span class="muted small">(수정됨)</span>' : ''}</div></div>`).join('') || '<div class="muted small">첫 댓글을 남겨 주세요</div>'}
         <form id="cf" style="margin-top:14px"><textarea class="input" name="body" style="min-height:70px" placeholder="${p.cat === 'prayer' ? '예) 함께 기도하겠습니다' : '댓글을 적어 주세요'}" required maxlength="1000"></textarea>
         <div class="btns"><button class="btn" type="submit">댓글 남기기</button></div></form>
       </div>`});
@@ -383,6 +383,13 @@
     const ed = $app.querySelector('[data-edit]'); if (ed) ed.onclick = () => go('#write/' + id);
     const del = $app.querySelector('[data-del]');
     if (del) del.onclick = async () => { if (await confirmBox('이 글을 삭제할까요? 사진과 댓글도 함께 지워집니다.', '삭제')) { await S.deletePost(id); toast('삭제했습니다'); go('#board'); } };
+    $app.querySelectorAll('[data-edc]').forEach(b => b.onclick = () => {
+      const c = cmts.find(x => x.id === b.dataset.edc);
+      sheet('댓글 수정', `<form id="ef"><textarea class="input" name="body" required maxlength="1000" style="min-height:120px">${esc(c.body)}</textarea><div class="btns"><button class="btn" type="submit">수정 완료</button></div></form>`, (el, close) => {
+        const ef = el.querySelector('#ef');
+        ef.onsubmit = async e => { e.preventDefault(); await S.updateComment(c, ef.body.value.trim()); close(); toast('댓글을 수정했습니다'); viewPost(id); };
+      });
+    });
     $app.querySelectorAll('[data-delc]').forEach(b => b.onclick = async () => { if (await confirmBox('댓글을 삭제할까요?', '삭제')) { await S.deleteComment(cmts.find(c => c.id === b.dataset.delc)); viewPost(id); } });
     const cf = $app.querySelector('#cf');
     cf.onsubmit = async e => {
@@ -393,10 +400,10 @@
   async function viewWrite(id) {
     const old = id ? await S.getPost(id) : null;
     if (id && (!old || !canEdit(old))) return go('#board');
-    let photos = [];
+    let photos = old && old.photoCount ? await S.getPhotos(old) : [], photosChanged = false;
     const draw = () => {
       $app.querySelector('#thumbs').innerHTML = photos.map((src, i) => `<div><img src="${src}" alt=""><button type="button" data-rm="${i}" aria-label="사진 빼기">×</button></div>`).join('');
-      $app.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { photos.splice(+b.dataset.rm, 1); draw(); });
+      $app.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { photos.splice(+b.dataset.rm, 1); photosChanged = true; draw(); });
       const pb = $app.querySelector('[data-pick]'); if (pb) pb.disabled = photos.length >= C.photo.max;
     };
     $app.innerHTML = frame({title: old ? '글 수정' : '글쓰기', sub: '게시판', back: true, tab: 'board', body: `
@@ -404,12 +411,11 @@
         <div class="field"><label>분류</label><div class="seg" style="margin:0">${C.boards.map(b => `<button type="button" data-cat="${b.id}">${b.name}</button>`).join('')}</div></div>
         <div class="field"><label>제목<em>*</em></label><input class="input" name="title" required maxlength="60" value="${esc(old ? old.title : '')}"></div>
         <div class="field"><label>내용<em>*</em></label><textarea class="input" name="body" required style="min-height:180px" maxlength="5000">${esc(old ? old.body : '')}</textarea></div>
-        ${old ? `<div class="hint" style="margin-bottom:14px">사진은 글을 새로 쓸 때만 올릴 수 있습니다.</div>` : `
-        <div class="field"><label>사진 (최대 ${C.photo.max}장)</label>
+        <div class="field"><label>사진 (최대 ${C.photo.max}장)${old ? ' — × 를 누르면 빠집니다' : ''}</label>
           <input type="file" accept="image/*" multiple hidden id="pf">
           <button type="button" class="btn soft" data-pick>${ic('camera', 20)} 사진 고르기</button>
           <div class="thumbs" id="thumbs"></div>
-          <div class="hint">사진은 휴대폰에서 알맞은 크기로 줄여서 올라갑니다.</div></div>`}
+          <div class="hint">사진은 휴대폰에서 알맞은 크기로 줄여서 올라갑니다.</div></div>
         <button class="btn" type="submit">${old ? '수정 완료' : '올리기'}</button>
       </form>`});
     bindCommon();
@@ -424,7 +430,7 @@
       pf.onchange = async () => {
         const files = [...pf.files].slice(0, C.photo.max - photos.length); pf.value = '';
         toast('사진을 준비하고 있습니다…');
-        for (const file of files) { try { photos.push(await shrinkPhoto(file)); } catch (e) { toast(e.message); } }
+        for (const file of files) { try { photos.push(await shrinkPhoto(file)); photosChanged = true; } catch (e) { toast(e.message); } }
         draw();
       };
       draw();
@@ -433,7 +439,7 @@
       e.preventDefault(); const b = f.querySelector('button[type=submit]'); busy(b, true, '올리는 중…');
       try {
         const data = {cat, title: f.title.value.trim(), body: f.body.value.trim()};
-        if (old) { await S.updatePost(id, data); toast('수정했습니다'); location.replace('#post/' + id); }
+        if (old) { await S.updatePost(id, data); if (photosChanged) await S.setPhotos(old, photos); toast('수정했습니다'); location.replace('#post/' + id); }
         else { const x = await S.addPost(data, photos); toast('글을 올렸습니다'); boardTab = ''; location.replace('#post/' + x.id); }
       } catch (err) { console.error(err); toast('올리지 못했습니다. 사진 수를 줄여 다시 해 주세요.'); busy(b, false); }
     };
@@ -446,12 +452,26 @@
     const past = e.date < todayStr;
     return `<div class="evcard"><span class="datebox ${e.important ? 'imp' : ''}"><small>${d.getMonth() + 1}월</small><b>${d.getDate()}</b><small>${DOW[d.getDay()]}</small></span>
       <span class="grow"><span class="t">${esc(e.title)}</span><div class="s">${[e.time, e.place].filter(Boolean).map(esc).join(' · ') || kdate(e.date)}</div>
-      <div class="s">참석 ${yes}명 · 불참 ${no}명${me.admin ? ` · <a href="#" data-who="${e.id}">명단</a>` : ''}</div>
+      <div class="s">참석 ${yes}명 · 불참 ${no}명${me.admin ? ` · <a href="#" data-who="${e.id}">명단</a> · <a href="#" data-edev="${e.id}">수정</a>` : ''}</div>
       ${past ? '' : `<div class="attend"><button class="y ${mine === 'y' ? 'on' : ''}" data-att="${e.id}" data-v="y">참석</button><button class="n ${mine === 'n' ? 'on' : ''}" data-att="${e.id}" data-v="n">불참</button></div>`}
       ${e.place && !past ? `<div class="btns" style="margin-top:6px"><a class="btn line sm" href="${mapHref(e.place.replace(/\(.*?\)/g, ''))}" target="_blank" rel="noopener">${ic('map', 16)} 길찾기</a><button class="btn line sm" data-ics="${e.id}">${ic('cal', 16)} 내 달력에</button></div>` : ''}
       </span></div>`;
   }
+  function eventEditSheet(e, after) {
+    sheet('일정 수정', `<form id="ef">
+      <div class="field"><label>모임 이름<em>*</em></label><input class="input" name="title" required value="${esc(e.title)}"></div>
+      <div class="two"><div class="field"><label>날짜<em>*</em></label><input class="input" type="date" name="date" required value="${esc(e.date)}"></div>
+      <div class="field"><label>시간</label><input class="input" type="time" name="time" value="${esc(e.time || '')}"></div></div>
+      <div class="field"><label>장소</label><input class="input" name="place" value="${esc(e.place || '')}"></div>
+      <label class="check"><input type="checkbox" name="important" ${e.important ? 'checked' : ''}><span>중요 모임으로 표시</span></label>
+      <div class="hint" style="margin-bottom:10px">참석 표시는 그대로 남습니다.</div>
+      <button class="btn" type="submit">수정 완료</button></form>`, (el, close) => {
+      const ef = el.querySelector('#ef');
+      ef.onsubmit = async ev => { ev.preventDefault(); await S.updateEvent(e.id, {title: ef.title.value.trim(), date: ef.date.value, time: ef.time.value, place: ef.place.value.trim(), important: ef.important.checked}); close(); toast('일정을 수정했습니다'); after(); };
+    });
+  }
   function bindAttend(events, again) {
+    $app.querySelectorAll('[data-edev]').forEach(b => b.onclick = ev => { ev.preventDefault(); eventEditSheet(events.find(x => x.id === b.dataset.edev), again); });
     $app.querySelectorAll('[data-att]').forEach(b => b.onclick = async () => {
       const e = events.find(x => x.id === b.dataset.att), cur = (e.attend || {})[me.id];
       await S.setAttend(e.id, cur === b.dataset.v ? null : b.dataset.v);
@@ -542,6 +562,23 @@
       fab: me.admin ? `<button class="btn fab" data-go="#admin/files">${ic('plus', 22)} 자료 등록</button>` : ''});
     bindCommon();
   }
+  function fileEditSheet(f, after) {
+    sheet('자료 수정', `<form id="ef">
+      <div class="field"><label>자료 이름<em>*</em></label><input class="input" name="title" required value="${esc(f.title)}"></div>
+      <div class="field"><label>링크 주소</label><input class="input" name="url" type="url" value="${esc(f.url || '')}"></div>
+      <div class="field"><label>내용 (글로 등록)</label><textarea class="input" name="body" style="min-height:160px">${esc(f.body || '')}</textarea></div>
+      <div class="field"><label>설명 (선택)</label><input class="input" name="memo" value="${esc(f.memo || '')}"></div>
+      <button class="btn" type="submit">수정 완료</button></form>`, (el, close) => {
+      const ef = el.querySelector('#ef');
+      ef.onsubmit = async ev => {
+        ev.preventDefault();
+        const raw = ef.url.value.trim(), u = safeUrl(raw), body = ef.body.value.trim();
+        if (raw && !u) return toast('링크는 https:// 로 시작하는 주소를 넣어 주세요');
+        if (!u && !body) return toast('링크 주소나 내용 중 하나는 넣어 주세요');
+        await S.updateFile(f.id, {title: ef.title.value.trim(), url: u, body, memo: ef.memo.value.trim()}); close(); toast('자료를 수정했습니다'); after();
+      };
+    });
+  }
   async function viewFile(id) {
     const f = (await S.listFiles()).find(x => x.id === id); if (!f) return go('#files');
     const u = safeUrl(f.url);
@@ -552,8 +589,11 @@
         <div class="body">${esc(f.body || '')}</div>
         ${u ? `<div class="btns"><a class="btn soft" href="${esc(u)}" target="_blank" rel="noopener">${ic('ext', 18)} 링크 자료 열기</a></div>` : ''}
       </div>
-      <div class="btns"><button class="btn line" data-share>${ic('share', 18)} 카카오톡 등으로 보내기</button></div>`});
+      <div class="btns"><button class="btn line" data-share>${ic('share', 18)} 카카오톡 등으로 보내기</button></div>
+      ${me.admin ? `<div class="btns"><button class="btn soft" data-edf>${ic('pen', 18)} 수정</button><button class="btn danger" data-delf>삭제</button></div>` : ''}`});
     bindCommon();
+    const edf = $app.querySelector('[data-edf]'); if (edf) edf.onclick = () => fileEditSheet(f, () => viewFile(id));
+    const dlf = $app.querySelector('[data-delf]'); if (dlf) dlf.onclick = async () => { if (await confirmBox('이 자료를 삭제할까요?', '삭제')) { await S.deleteFile(id); toast('삭제했습니다'); go('#files'); } };
     $app.querySelector('[data-share]').onclick = () => shareText(f.title, `[${C.appName} 자료실] ${f.title}\n\n${f.body || ''}${u ? '\n' + u : ''}`);
   }
   function viewChurches() {
@@ -654,8 +694,8 @@
         <label class="check"><input type="checkbox" name="urgent"><span>긴급 공지 (알림에 [긴급] 표시)</span></label>
         <button class="btn" type="submit">등록하고 전체 회원에게 알리기</button></form>`;
     }
+    const evs = sub === 'event' ? (await S.listEvents()).filter(e => e.date >= todayStr) : [];
     if (sub === 'event') {
-      const evs = (await S.listEvents()).filter(e => e.date >= todayStr);
       body += `<form id="f">
         <div class="field"><label>모임 이름<em>*</em></label><input class="input" name="title" required placeholder="예) 1월 월례회"></div>
         <div class="two"><div class="field"><label>날짜<em>*</em></label><input class="input" type="date" name="date" required value="${todayStr}"></div>
@@ -664,10 +704,10 @@
         <label class="check"><input type="checkbox" name="important"><span>중요 모임으로 표시</span></label>
         <button class="btn" type="submit">일정 등록하고 알리기</button></form>
         <h2 class="sec">앞으로의 일정</h2>
-        <div class="list">${evs.map(e => `<div class="row" style="cursor:default"><span class="grow"><span class="t">${esc(e.title)}</span><span class="s">${kdate(e.date)} ${esc(e.time || '')} ${esc(e.place || '')}</span></span><button class="btn danger sm" data-delev="${e.id}">삭제</button></div>`).join('') || '<div class="empty">등록된 일정이 없습니다</div>'}</div>`;
+        <div class="list">${evs.map(e => `<div class="row" style="cursor:default"><span class="grow"><span class="t">${esc(e.title)}</span><span class="s">${kdate(e.date)} ${esc(e.time || '')} ${esc(e.place || '')}</span></span><button class="btn soft sm" data-edev="${e.id}">수정</button> <button class="btn danger sm" data-delev="${e.id}">삭제</button></div>`).join('') || '<div class="empty">등록된 일정이 없습니다</div>'}</div>`;
     }
+    const fl = sub === 'files' ? await S.listFiles() : [];
     if (sub === 'files') {
-      const fl = await S.listFiles();
       body += `<form id="f">
         <div class="field"><label>자료 이름<em>*</em></label><input class="input" name="title" required placeholder="예) 2026년 12월 월례회 회의록"></div>
         <div class="field"><label>링크 주소</label><input class="input" name="url" type="url" placeholder="https://drive.google.com/..."><div class="hint">구글 드라이브에서 [공유 › 링크가 있는 모든 사용자]로 바꾼 뒤 링크를 복사해 붙여 넣으세요.</div></div>
@@ -675,7 +715,7 @@
         <div class="field"><label>설명 (선택)</label><input class="input" name="memo"></div>
         <button class="btn" type="submit">자료 등록</button></form>
         <h2 class="sec">등록된 자료</h2>
-        <div class="list">${fl.map(x => `<div class="row" style="cursor:default"><span class="grow"><span class="t">${esc(x.title)}</span><span class="s">${x.body ? '글' : '링크'}${x.body && safeUrl(x.url) ? '+링크' : ''} · ${kdate(x.createdAt)}</span></span><button class="btn danger sm" data-delf="${x.id}">삭제</button></div>`).join('') || '<div class="empty">없습니다</div>'}</div>`;
+        <div class="list">${fl.map(x => `<div class="row" style="cursor:default"><span class="grow"><span class="t">${esc(x.title)}</span><span class="s">${x.body ? '글' : '링크'}${x.body && safeUrl(x.url) ? '+링크' : ''} · ${kdate(x.createdAt)}</span></span><button class="btn soft sm" data-edf="${x.id}">수정</button> <button class="btn danger sm" data-delf="${x.id}">삭제</button></div>`).join('') || '<div class="empty">없습니다</div>'}</div>`;
     }
     $app.innerHTML = frame({title: '관리자', sub: C.appName, back: true, tab: 'home', body}); bindCommon();
     const f = $app.querySelector('#f');
@@ -686,6 +726,7 @@
     };
     if (sub === 'event') {
       f.onsubmit = async e => { e.preventDefault(); await S.addEvent({title: f.title.value.trim(), date: f.date.value, time: f.time.value, place: f.place.value.trim(), important: f.important.checked}); toast('일정을 등록했습니다'); viewAdmin('event'); };
+      $app.querySelectorAll('[data-edev]').forEach(b => b.onclick = () => eventEditSheet(evs.find(x => x.id === b.dataset.edev), () => viewAdmin('event')));
       $app.querySelectorAll('[data-delev]').forEach(b => b.onclick = async () => { if (await confirmBox('이 일정을 삭제할까요? 참석 표시도 함께 지워집니다.', '삭제')) { await S.deleteEvent(b.dataset.delev); viewAdmin('event'); } });
     }
     if (sub === 'files') {
@@ -696,6 +737,7 @@
         if (!u && !body) return toast('링크 주소나 내용 중 하나는 넣어 주세요');
         await S.addFile({title: f.title.value.trim(), url: u, body, memo: f.memo.value.trim()}); toast('등록했습니다'); viewAdmin('files');
       };
+      $app.querySelectorAll('[data-edf]').forEach(b => b.onclick = () => fileEditSheet(fl.find(x => x.id === b.dataset.edf), () => viewAdmin('files')));
       $app.querySelectorAll('[data-delf]').forEach(b => b.onclick = async () => { if (await confirmBox('이 자료를 목록에서 뺄까요? (드라이브 파일은 그대로 있습니다)', '삭제')) { await S.deleteFile(b.dataset.delf); viewAdmin('files'); } });
     }
   }
