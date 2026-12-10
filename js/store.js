@@ -157,6 +157,12 @@
         return db.notifications.filter(n => n.to === '*' || n.to === m.id || (m.admin && n.to === 'admin')).map(n => ({...n, read: n.readBy.includes(m.id)}));
       },
       async markNotificationsRead() { const m = me(); db.notifications.forEach(n => { if (!n.readBy.includes(m.id)) n.readBy.push(m.id); }); save(); },
+      /* 백업: 모든 자료를 한 번에 꺼냅니다 */
+      async exportAll(withPhotos) {
+        const photos = {};
+        if (withPhotos) db.posts.forEach(p => { for (let i = 0; i < (p.photoCount || 0); i++) { const k = p.id + '_' + i; if (db.photos[k]) photos[k] = db.photos[k]; } });
+        return {members: db.members, notices: db.notices, posts: db.posts, comments: db.comments, events: db.events, files: db.files, photos};
+      },
       async readIds() { return db.read; },
       async markRead(id) { if (!db.read.includes(id)) { db.read.push(id); save(); } }
     };
@@ -296,6 +302,14 @@
       async markNotificationsRead() {
         const rows = await this.listNotifications();
         await Promise.all(rows.filter(n => !n.read).map(n => col('notifications').doc(n.id).update({readBy: FV().arrayUnion(me.id)}).catch(() => {})));
+      },
+      async exportAll(withPhotos) {
+        const names = ['members', 'notices', 'posts', 'comments', 'events', 'files'];
+        const out = {};
+        for (const n of names) out[n] = await list(col(n));
+        out.photos = {};
+        if (withPhotos) (await list(col('photos'))).forEach(x => { out.photos[x.id] = x.src; });
+        return out;
       },
       async readIds() { return ls.get(readKey, []); },
       async markRead(id) { const a = ls.get(readKey, []); if (!a.includes(id)) { a.push(id); ls.set(readKey, a.slice(-500)); } }

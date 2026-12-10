@@ -32,6 +32,8 @@
   const isNew = s => s && (Date.now() - new Date(s).getTime()) < 3 * 864e5;
   const canEdit = item => me && (me.admin || item.uid === me.id);
   const CH = window.CHURCHES;
+  const INSTALL_URL = 'https://reau5789-wq.github.io/gahwa-elders/install.html';
+  const INVITE = `[가화시찰장로회 앱 안내]\n\n장로님, 평안하십니까.\n우리 가화시찰 장로회 공지·일정·나눔·회원 명부를 휴대폰에서 보실 수 있는 앱이 생겼습니다.\n\n아래 주소를 눌러 설치 방법대로 따라 해 주세요.\n${INSTALL_URL}\n\n설치가 어려우시면 월례회 때 도와드리겠습니다.`;
 
   const I = {
     home: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
@@ -78,9 +80,12 @@
   }
   const go = h => { if (location.hash === h) route(); else location.hash = h; };
   const busy = (btn, on, label) => { if (!btn) return; btn.disabled = on; if (on) { btn._l = btn.innerHTML; btn.textContent = label || '처리 중…'; } else if (btn._l) btn.innerHTML = btn._l; };
+  /* 공유: 휴대폰 공유 창(카카오톡 등) → 안 되면 복사 → 그것도 안 되면 직접 복사할 수 있게 보여 줌 */
   const shareText = (title, text) => {
-    if (navigator.share) navigator.share({title, text}).catch(() => {});
-    else { navigator.clipboard && navigator.clipboard.writeText(text); toast('내용을 복사했습니다'); }
+    const manual = () => sheet('공유할 내용', `<p class="small muted" style="margin:0 0 8px">아래 글을 길게 눌러 복사한 뒤 카카오톡에 붙여 넣으세요.</p><textarea class="input" readonly style="min-height:200px">${esc(text)}</textarea><div class="btns"><button class="btn" data-x>닫기</button></div>`, (el, close) => { el.querySelector('[data-x]').onclick = close; el.querySelector('textarea').select(); });
+    if (navigator.share) return navigator.share({title, text}).catch(e => { if (e && e.name !== 'AbortError') manual(); });
+    if (navigator.clipboard) navigator.clipboard.writeText(text).then(() => toast('내용을 복사했습니다. 카카오톡에 붙여 넣으세요'), manual);
+    else manual();
   };
 
   /* 사진을 휴대폰에서 줄여서(긴 변 1080px, JPEG) 글자 데이터로 바꿉니다 — Firestore 무료 요금제에 저장하기 위해 */
@@ -160,6 +165,7 @@
             <div style="border-top:1px solid var(--line);margin:18px 0 14px"></div>
             <button class="btn line sm" style="width:100%" data-signup>가입 신청 화면 보기</button>`}
         </div>
+        ${window.matchMedia('(display-mode: standalone)').matches || navigator.standalone ? '' : `<div class="btns"><a class="btn line" href="install.html">📲 휴대폰에 앱으로 설치하는 방법</a></div>`}
         <div class="foot">${esc(C.fullName)}<br>${esc(C.copyright)}</div>
       </div>`;
     const lf = $app.querySelector('#lf');
@@ -624,6 +630,7 @@
       <div class="list" style="margin-top:12px">
         <a class="row" href="#files"><span class="grow"><span class="t">자료실</span><span class="s">회칙·회의록·회비 내역</span></span><span class="chev">${ic('chev', 18)}</span></a>
         <a class="row" href="#churches"><span class="grow"><span class="t">가화시찰 교회</span><span class="s">${CH.length}개 교회 · 전화·길찾기</span></span><span class="chev">${ic('chev', 18)}</span></a>
+        <button class="row" data-invite><span class="grow"><span class="t">앱 설치 안내 공유</span><span class="s">다른 장로님께 설치 방법 보내기</span></span><span class="chev">${ic('share', 18)}</span></button>
         ${me.admin ? `<a class="row" href="#admin"><span class="grow"><span class="t">관리자 화면</span><span class="s">가입 승인 · 관리자 지정 · 등록</span></span><span class="chev">${ic('chev', 18)}</span></a>` : ''}
       </div>
       <h2 class="sec">글자 크기</h2>
@@ -638,6 +645,7 @@
       <div class="foot">${esc(C.fullName)}<br>${esc(C.copyright)}</div>`});
     bindCommon();
     $app.querySelectorAll('[data-fs]').forEach(b => b.onclick = () => { localStorage.setItem('ge_fs', b.dataset.fs); applyFs(); viewMore(); });
+    $app.querySelector('[data-invite]').onclick = () => shareText(C.appName + ' 앱 설치 안내', INVITE);
     $app.querySelector('[data-logout]').onclick = async () => {
       if (await confirmBox(S.mode === 'demo' ? '체험을 마치고 첫 화면으로 갈까요?' : '로그아웃할까요?', '확인')) { await S.logout(); me = null; location.hash = ''; route(); }
     };
@@ -672,9 +680,10 @@
     if (!me.admin) return go('#home');
     sub = sub || 'members';
     const pend = await S.listMembers('pending');
-    const tabs = [['members', '회원 관리' + (pend.length ? ` ${pend.length}` : '')], ['notice', '공지'], ['event', '일정'], ['files', '자료실']];
+    const tabs = [['members', '회원 관리' + (pend.length ? ` ${pend.length}` : '')], ['notice', '공지'], ['event', '일정'], ['files', '자료실'], ['backup', '백업']];
     let body = `<div class="seg">${tabs.map(([k, l]) => `<button class="${sub === k ? 'on' : ''}" data-go="#admin/${k}">${l}</button>`).join('')}</div>`;
 
+    if (sub === 'backup') return viewBackup(body);
     if (sub === 'members') {
       const ok = (await S.listMembers('approved')).sort((a, b) => (b.admin - a.admin) || a.church.localeCompare(b.church, 'ko'));
       const admins = ok.filter(m => m.admin).length;
@@ -747,6 +756,80 @@
       $app.querySelectorAll('[data-delf]').forEach(b => b.onclick = async () => { if (await confirmBox('이 자료를 목록에서 뺄까요? (드라이브 파일은 그대로 있습니다)', '삭제')) { await S.deleteFile(b.dataset.delf); viewAdmin('files'); } });
     }
   }
+  /* ---------- 백업 ---------- */
+  function viewBackup(body) {
+    const last = localStorage.getItem('ge_last_backup');
+    body += `
+      <div class="card">
+        <b>전체 자료 백업</b>
+        <p class="small muted" style="margin:6px 0 0">회원 명부, 공지, 게시글·댓글, 일정, 자료실을 한 파일로 내려받아 휴대폰이나 PC에 보관합니다. 무료 요금제에는 자동 백업이 없으니 <b>한 달에 한 번</b> 정도 받아 두시길 권합니다.</p>
+        ${last ? `<div class="note ok">마지막 백업: ${kdt(last)} (이 기기)</div>` : `<div class="note gold">이 기기에서 아직 백업한 적이 없습니다.</div>`}
+      </div>
+      <h2 class="sec">① 읽기용 문서 (HTML)</h2>
+      <div class="card">
+        <p class="small" style="margin:0 0 10px">앱 없이도 인터넷 브라우저로 열어서 <b>바로 읽을 수 있는</b> 문서입니다. 사진도 함께 들어가고, 인쇄도 할 수 있습니다.</p>
+        <button class="btn" data-bk="html">${ic('news', 20)} 읽기용 문서 내려받기</button>
+      </div>
+      <h2 class="sec">② 원본 데이터 (JSON)</h2>
+      <div class="card">
+        <p class="small" style="margin:0 0 10px">앱에 저장된 그대로의 자료입니다. 나중에 앱을 옮기거나 자료를 되살릴 때 개발자가 쓰는 파일입니다.</p>
+        <label class="check" style="padding-top:0"><input type="checkbox" id="wp" checked><span class="small">사진도 포함 (파일이 커집니다)</span></label>
+        <button class="btn line" data-bk="json">${ic('folder', 20)} 원본 데이터 내려받기</button>
+      </div>
+      <div class="note small">내려받은 파일에는 회원 연락처가 들어 있습니다. 카카오톡 단체방 등에 올리지 마시고, 장로님 개인 PC나 구글 드라이브(비공개)에 보관해 주세요.</div>`;
+    $app.innerHTML = frame({title: '관리자', sub: C.appName, back: true, tab: 'home', body}); bindCommon();
+    $app.querySelectorAll('[data-bk]').forEach(b => b.onclick = async () => {
+      const kind = b.dataset.bk; busy(b, true, '자료를 모으는 중…');
+      try {
+        const withPhotos = kind === 'html' || $app.querySelector('#wp').checked;
+        const data = await S.exportAll(withPhotos);
+        const stamp = ymd(new Date()), at = new Date().toISOString();
+        if (kind === 'json') {
+          const blob = new Blob([JSON.stringify({app: C.appName, version: C.version, exportedAt: at, exportedBy: me.name, ...data}, null, 1)], {type: 'application/json'});
+          download(blob, `가화시찰장로회_백업_${stamp}.json`);
+        } else {
+          download(new Blob([backupHtml(data, at)], {type: 'text/html'}), `가화시찰장로회_백업_${stamp}.html`);
+        }
+        localStorage.setItem('ge_last_backup', at);
+        toast('백업 파일을 내려받았습니다'); setTimeout(() => viewAdmin('backup'), 1200);
+      } catch (e) { console.error(e); toast('백업하지 못했습니다: ' + (e.code || e.message)); busy(b, false); }
+    });
+  }
+  function download(blob, name) {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  }
+  /* 앱 없이 읽을 수 있는 백업 문서 */
+  function backupHtml(d, at) {
+    const img = src => /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(src || '') ? `<img src="${src}" alt="">` : '';
+    const br = t => esc(t).replace(/\n/g, '<br>');
+    const byNew = (a, b) => (b.createdAt || '').localeCompare(a.createdAt || '');
+    const ms = (d.members || []).filter(m => m.status === 'approved').sort((a, b) => a.church.localeCompare(b.church, 'ko') || a.name.localeCompare(b.name, 'ko'));
+    const posts = (d.posts || []).slice().sort(byNew);
+    const cm = pid => (d.comments || []).filter(c => c.postId === pid).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    const ph = p => { let h = ''; for (let i = 0; i < (p.photoCount || 0); i++) h += img((d.photos || {})[p.id + '_' + i]); return h; };
+    return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(C.appName)} 백업 ${kdate(at)}</title>
+<style>body{font-family:'Noto Sans KR','Apple SD Gothic Neo','Malgun Gothic',sans-serif;max-width:820px;margin:0 auto;padding:24px 18px 60px;color:#1c2430;line-height:1.7;word-break:keep-all}
+h1{color:#24543f;margin:0}h2{color:#24543f;border-bottom:2px solid #24543f;padding-bottom:4px;margin-top:40px}
+.meta{color:#7a8596;font-size:.85em}.item{border:1px solid #e3e7ed;border-radius:10px;padding:14px 16px;margin:12px 0;page-break-inside:avoid}
+.item h3{margin:0 0 2px;font-size:1.05em}.tag{display:inline-block;background:#e4efe8;color:#24543f;border-radius:99px;padding:0 8px;font-size:.78em;margin-right:6px}
+img{max-width:100%;border-radius:8px;margin-top:8px;display:block}.c{border-top:1px dashed #e3e7ed;margin-top:8px;padding-top:6px;font-size:.9em}
+table{border-collapse:collapse;width:100%;font-size:.9em}td,th{border:1px solid #e3e7ed;padding:6px 8px;text-align:left}th{background:#f1f6f3}td:last-child,td:first-child{white-space:nowrap}
+nav a{margin-right:12px;color:#24543f}</style></head><body>
+<h1>${esc(C.appName)} 전체 자료</h1>
+<div class="meta">${esc(C.fullName)} · 백업 일시 ${kdate(at)} ${kdt(at).split(' ')[1]} · 백업한 사람 ${esc(me.name)}</div>
+<p class="meta">이 문서에는 회원 연락처가 들어 있습니다. 외부에 공유하지 마세요.</p>
+<nav><a href="#m">회원 명부(${ms.length})</a><a href="#n">공지(${(d.notices || []).length})</a><a href="#p">게시판(${posts.length})</a><a href="#e">일정(${(d.events || []).length})</a><a href="#f">자료실(${(d.files || []).length})</a></nav>
+<h2 id="m">회원 명부</h2><table><tr><th>교회</th><th>성함</th><th>구분</th><th>직책</th><th>휴대폰</th></tr>
+${ms.map(m => `<tr><td>${esc(m.church)}</td><td>${esc(m.name)}</td><td>${esc(m.type || '')}</td><td>${esc(m.office || '')}${m.admin ? ' (관리자)' : ''}</td><td>${esc(m.phone || '')}</td></tr>`).join('')}</table>
+<h2 id="n">공지</h2>${(d.notices || []).slice().sort(byNew).map(n => `<div class="item"><h3>${n.pinned ? '<span class="tag">필독</span>' : ''}${esc(n.title)}</h3><div class="meta">${kdate(n.createdAt)} · ${esc(n.author || '')}</div><div>${br(n.body)}</div>${safeUrl(n.link) ? `<div class="meta">첨부: ${esc(n.link)}</div>` : ''}</div>`).join('') || '<p class="meta">없음</p>'}
+<h2 id="p">게시판</h2>${posts.map(p => `<div class="item"><h3><span class="tag">${esc(boardName(p.cat))}</span>${esc(p.title)}</h3><div class="meta">${esc(p.name)} · ${esc(p.church)} · ${kdate(p.createdAt)}</div><div>${br(p.body)}</div>${ph(p)}${cm(p.id).map(c => `<div class="c"><b>${esc(c.name)}</b> <span class="meta">${kdate(c.createdAt)}</span><br>${br(c.body)}</div>`).join('')}</div>`).join('') || '<p class="meta">없음</p>'}
+<h2 id="e">일정</h2><table><tr><th>날짜</th><th>모임</th><th>시간·장소</th><th>참석</th></tr>
+${(d.events || []).slice().sort((a, b) => a.date.localeCompare(b.date)).map(e => { const a = e.attend || {}; const y = Object.keys(a).filter(k => a[k] === 'y').map(k => (ms.find(m => m.id === k) || {}).name).filter(Boolean); return `<tr><td>${esc(e.date)}</td><td>${esc(e.title)}</td><td>${esc([e.time, e.place].filter(Boolean).join(' · '))}</td><td>${y.length}명${y.length ? ': ' + esc(y.join(', ')) : ''}</td></tr>`; }).join('')}</table>
+<h2 id="f">자료실</h2>${(d.files || []).slice().sort(byNew).map(f => `<div class="item"><h3>${esc(f.title)}</h3><div class="meta">${kdate(f.createdAt)}${f.memo ? ' · ' + esc(f.memo) : ''}</div>${f.body ? `<div>${br(f.body)}</div>` : ''}${safeUrl(f.url) ? `<div class="meta">링크: ${esc(f.url)}</div>` : ''}</div>`).join('') || '<p class="meta">없음</p>'}
+<p class="meta" style="margin-top:40px">${esc(C.copyright)}</p></body></html>`;
+  }
+
   /* 회원 한 분 관리: 직책 · 관리자 지정/해제 · 교회 변경 · 명부에서 내보내기 */
   function memberSheet(m, adminCount) {
     const self = m.id === me.id, owner = (m.email || '').toLowerCase() === C.ownerEmail.toLowerCase() || (S.mode === 'demo' && m.id === 'm01');
