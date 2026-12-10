@@ -318,7 +318,7 @@
         <div class="body">${esc(n.body)}</div>
         ${safeUrl(n.link) ? `<div class="btns"><a class="btn soft" href="${esc(n.link)}" target="_blank" rel="noopener">${ic('ext', 18)} 첨부 자료 열기</a></div>` : ''}
       </div>
-      <div class="btns"><button class="btn line" data-share>${ic('share', 18)} 카카오톡 등으로 보내기</button></div>
+      <div class="btns"><button class="btn line" data-share>${ic('share', 18)} 공유</button></div>
       ${me.admin ? `<div class="btns"><button class="btn soft" data-edit>${ic('pen', 18)} 수정</button><button class="btn danger" data-del>삭제</button></div>` : ''}`});
     bindCommon();
     $app.querySelector('[data-share]').onclick = () => shareText(n.title, `[${C.appName}] ${n.title}\n\n${n.body}`);
@@ -371,7 +371,7 @@
         <div class="body">${esc(p.body)}</div>
         ${photos.length ? `<div class="photos">${photos.map(src => `<img src="${src}" alt="첨부 사진" loading="lazy">`).join('')}</div>` : ''}
       </div>
-      <div class="btns"><button class="btn line sm" data-share>${ic('share', 18)} 보내기</button>${canEdit(p) ? `<button class="btn soft sm" data-edit>수정</button><button class="btn danger sm" data-del>삭제</button>` : ''}</div>
+      <div class="btns"><button class="btn line sm" data-share>${ic('share', 18)} 공유</button>${canEdit(p) ? `<button class="btn soft sm" data-edit>수정</button><button class="btn danger sm" data-del>삭제</button>` : ''}</div>
       <h2 class="sec">댓글 ${cmts.length}</h2>
       <div class="card">
         ${cmts.map(c => `<div class="cmt"><div class="h"><span><b>${esc(c.name)}</b> · ${esc(c.church)} · ${ago(c.createdAt)}</span>${canEdit(c) ? `<span>${c.uid === me.id ? `<button class="linkbtn" data-edc="${c.id}">수정</button> · ` : ''}<button class="linkbtn" data-delc="${c.id}">삭제</button></span>` : ''}</div><div class="b">${esc(c.body)}${c.updatedAt ? ' <span class="muted small">(수정됨)</span>' : ''}</div></div>`).join('') || '<div class="muted small">첫 댓글을 남겨 주세요</div>'}
@@ -595,7 +595,7 @@
         <div class="body">${esc(f.body || '')}</div>
         ${u ? `<div class="btns"><a class="btn soft" href="${esc(u)}" target="_blank" rel="noopener">${ic('ext', 18)} 링크 자료 열기</a></div>` : ''}
       </div>
-      <div class="btns"><button class="btn line" data-share>${ic('share', 18)} 카카오톡 등으로 보내기</button></div>
+      <div class="btns"><button class="btn line" data-share>${ic('share', 18)} 공유</button></div>
       ${me.admin ? `<div class="btns"><button class="btn soft" data-edf>${ic('pen', 18)} 수정</button><button class="btn danger" data-delf>삭제</button></div>` : ''}`});
     bindCommon();
     const edf = $app.querySelector('[data-edf]'); if (edf) edf.onclick = () => fileEditSheet(f, () => viewFile(id));
