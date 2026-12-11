@@ -258,3 +258,4 @@ html.fs-l{--fs:20px} html.fs-xl{--fs:22px}
 /* 회원 탈퇴: 실수로 누르지 않도록 아주 작게 */
 .tinylink{text-align:center;margin:6px 0 20px}
 .tinylink button{background:none;border:0;padding:6px;font:inherit;font-size:11px;color:#b8bfc9;text-decoration:underline;cursor:pointer}
+.mem .t,.mem .s{display:block}
