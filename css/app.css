@@ -249,3 +249,12 @@ html.fs-l{--fs:20px} html.fs-xl{--fs:22px}
 .ytbig{display:flex;filter:drop-shadow(0 4px 10px rgba(0,0,0,.35))}
 .ytframe{position:relative;width:100%;aspect-ratio:16/9;border-radius:12px;overflow:hidden;background:#000}
 .ytframe iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+
+/* 홈 상단 제목 가운데 · 크게 */
+.topbar .sp{flex:none;width:44px;height:44px}
+.topbar.center h1{text-align:center;font-size:1.32em;line-height:1.25}
+.topbar.center h1 small{font-size:.56em;margin-top:2px}
+.quick .ic.red{background:#fdeceb}
+/* 회원 탈퇴: 실수로 누르지 않도록 아주 작게 */
+.tinylink{text-align:center;margin:6px 0 20px}
+.tinylink button{background:none;border:0;padding:6px;font:inherit;font-size:11px;color:#b8bfc9;text-decoration:underline;cursor:pointer}

@@ -109,11 +109,11 @@
   }
 
   /* ---------- 틀 ---------- */
-  function frame({title, sub, back, tab, body, noTabs, fab}) {
+  function frame({title, sub, back, tab, body, noTabs, fab, center}) {
     const tabs = [['home', '홈', 'home'], ['notices', '공지', 'news'], ['board', '게시판', 'chat'], ['calendar', '일정', 'cal'], ['members', '회원', 'people'], ['more', '더보기', 'more']];
     return `
-      <header class="topbar">
-        ${back ? `<button class="back" data-back aria-label="뒤로">${ic('back', 26, 2.2)}</button>` : ''}
+      <header class="topbar${center ? ' center' : ''}">
+        ${back ? `<button class="back" data-back aria-label="뒤로">${ic('back', 26, 2.2)}</button>` : center ? '<span class="sp" aria-hidden="true"></span>' : ''}
         <h1>${esc(title)}${sub ? `<small>${esc(sub)}</small>` : ''}</h1>
         <button class="iconbtn" data-go="#alerts" aria-label="알림">${ic('bell', 22)}${unread ? `<span class="dot">${unread > 9 ? '9+' : unread}</span>` : ''}</button>
       </header>
@@ -277,25 +277,29 @@
     const [notices, events, posts, read, pend] = await Promise.all([S.listNotices(), S.listEvents(), S.listPosts(), S.readIds(), me.admin ? S.listMembers('pending') : []]);
     const next = events.filter(e => e.date >= todayStr)[0];
     const my = next && (next.attend || {})[me.id];
-    $app.innerHTML = frame({title: C.appName, sub: C.fullName, tab: 'home', body: `
+    $app.innerHTML = frame({title: C.appName, sub: C.fullName, tab: 'home', center: true, body: `
       <div class="hello">
         <div class="who">${esc(me.name)} 장로님, 평안하십니까</div>
         <div class="ch">${esc(me.church)}교회${me.office ? ' · ' + esc(me.office) : ''}</div>
       </div>
       ${me.admin ? `<button class="adminbar" data-go="#admin">${ic('shield', 26)}<span class="grow"><b>관리자</b><span class="small">${pend.length ? `가입 승인 대기 ${pend.length}명 · ` : ''}공지·일정·자료 등록 · 회원 관리</span></span>${ic('chev', 20)}</button>` : ''}
-      ${next ? `<h2 class="sec">다음 모임 <a href="#calendar">일정 보기</a></h2>${eventCard(next)}` : ''}
-      <div class="quick">
-        <button data-go="#write"><span class="ic">${ic('pen')}</span><b>글쓰기</b><span>나눔·기도제목·경조사</span></button>
-        <button data-go="#members"><span class="ic">${ic('people')}</span><b>회원 명부</b><span>전화·문자 바로 하기</span></button>
-        <button data-go="#files"><span class="ic gold">${ic('folder')}</span><b>자료실</b><span>회칙·회의록·회비</span></button>
-        <button data-go="#churches"><span class="ic gold">${ic('church')}</span><b>소속교회</b><span>${CH.length}개 교회 · 길찾기</span></button>
-      </div>
       <h2 class="sec">공지 <a href="#notices">전체 보기</a></h2>
       <div class="list">${notices.slice(0, 3).map(n => noticeRow(n, read)).join('') || '<div class="empty">공지가 없습니다</div>'}</div>
       <h2 class="sec">게시판 새 글 <a href="#board">전체 보기</a></h2>
       <div class="list">${posts.slice(0, 4).map(p => postRow(p, read)).join('') || '<div class="empty">아직 글이 없습니다</div>'}</div>
+      ${next ? `<h2 class="sec">다음 모임 <a href="#calendar">일정 보기</a></h2>${eventCard(next)}` : ''}
+      <h2 class="sec">바로가기</h2>
+      <div class="quick" style="margin-top:0">
+        <button data-go="#write"><span class="ic">${ic('pen')}</span><b>글쓰기</b><span>나눔·기도제목·경조사</span></button>
+        <button data-go="#members"><span class="ic">${ic('people')}</span><b>회원 명부</b><span>전화·문자 바로 하기</span></button>
+        <button data-go="#files"><span class="ic gold">${ic('folder')}</span><b>자료실</b><span>회칙·회의록·회비</span></button>
+        <button data-go="#churches"><span class="ic gold">${ic('church')}</span><b>소속교회</b><span>${CH.length}개 교회 · 길찾기</span></button>
+        <button data-go="#youtube"><span class="ic red">${ic('play', 30)}</span><b>유튜브 설교</b><span>가화시찰 목사님들의 설교 말씀</span></button>
+        <button data-invite><span class="ic">${ic('share')}</span><b>앱 설치 안내 공유</b><span>다른 장로님께 설치 방법 보내기</span></button>
+      </div>
     `});
     bindCommon(); bindAttend(events, viewHome);
+    $app.querySelector('[data-invite]').onclick = () => shareText(C.appName + ' 앱 설치 안내', INVITE);
   }
   function noticeRow(n, read) {
     const nw = isNew(n.createdAt) && !read.includes(n.id);
@@ -697,9 +701,9 @@
         <a class="row" href="privacy.html" target="_blank"><span class="grow"><span class="t">개인정보처리방침</span></span><span class="chev">${ic('chev', 18)}</span></a>
         <div class="row" style="cursor:default"><span class="grow"><span class="t">버전</span></span><span class="muted small">${C.version}${S.mode === 'demo' ? ' (체험판)' : ''}</span></div>
       </div>
-      <div class="btns"><button class="btn line" data-logout>${ic('logout', 20)} ${S.mode === 'demo' ? '체험 마치기' : '로그아웃'}</button></div>
-      ${S.mode === 'live' ? `<div class="btns"><button class="btn danger sm" data-out>회원 탈퇴</button></div>` : `<div class="btns"><button class="btn danger sm" data-reset>체험 자료 처음 상태로</button></div>`}
-      <div class="foot">${esc(C.fullName)}<br>${esc(C.copyright)}</div>`});
+      <div class="btns" style="justify-content:center"><button class="btn line sm" style="flex:0 0 auto;min-width:140px" data-logout>${ic('logout', 18)} ${S.mode === 'demo' ? '체험 마치기' : '로그아웃'}</button></div>
+      <div class="foot">${esc(C.fullName)}<br>${esc(C.copyright)}</div>
+      <div class="tinylink">${S.mode === 'live' ? `<button data-out>회원 탈퇴</button>` : `<button data-reset>체험 자료 초기화</button>`}</div>`});
     bindCommon();
     $app.querySelectorAll('[data-fs]').forEach(b => b.onclick = () => { localStorage.setItem('ge_fs', b.dataset.fs); applyFs(); viewMore(); });
     $app.querySelector('[data-invite]').onclick = () => shareText(C.appName + ' 앱 설치 안내', INVITE);
@@ -707,7 +711,7 @@
       if (await confirmBox(S.mode === 'demo' ? '체험을 마치고 첫 화면으로 갈까요?' : '로그아웃할까요?', '확인')) { await S.logout(); me = null; location.hash = ''; route(); }
     };
     const out = $app.querySelector('[data-out]');
-    if (out) out.onclick = async () => { if (await confirmBox('탈퇴하면 회원 정보가 지워집니다. 계속할까요?', '탈퇴')) { await S.withdraw(); me = null; location.hash = ''; route(); } };
+    if (out) out.onclick = async () => { if (await confirmBox('정말 회원 탈퇴를 하시겠습니까?\n탈퇴하면 회원 정보가 지워지고, 다시 쓰시려면 가입 신청과 승인을 새로 받으셔야 합니다.', '탈퇴 계속') && await confirmBox('마지막 확인입니다.\n정말 탈퇴할까요?', '탈퇴')) { await S.withdraw(); me = null; location.hash = ''; route(); } };
     const rs = $app.querySelector('[data-reset]');
     if (rs) rs.onclick = async () => { if (await confirmBox('체험 중 입력한 내용을 모두 지울까요?', '지우기')) { await S.resetDemo(); me = null; location.hash = ''; route(); } };
     $app.querySelector('[data-myedit]').onclick = () => sheet('내 정보 고치기', `<form id="mf">
