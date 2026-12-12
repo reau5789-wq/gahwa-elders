@@ -259,3 +259,10 @@ html.fs-l{--fs:20px} html.fs-xl{--fs:22px}
 .tinylink{text-align:center;margin:6px 0 20px}
 .tinylink button{background:none;border:0;padding:6px;font:inherit;font-size:11px;color:#b8bfc9;text-decoration:underline;cursor:pointer}
 .mem .t,.mem .s{display:block}
+
+/* 앱으로 열기 안내 */
+.card.gate{text-align:left;line-height:1.7}
+.card.gate p{margin:0 0 10px}
+.card.gate .btn{margin-top:4px}
+.steps{margin:0;padding-left:22px}
+.steps li{margin:6px 0}
